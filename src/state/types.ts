@@ -2,6 +2,19 @@ export type SessionStatus = 'not_started' | 'processing' | 'needs_review' | 'app
 
 export type StudentAttendanceStatus = 'present' | 'absent' | 'uncertain';
 
+export type InstitutionalRole = 'FACULTY' | 'HOD' | 'MANAGEMENT' | 'AUDITOR';
+
+export interface RolePermissions {
+  canStartSession: boolean;
+  canReviewAttendance: boolean;
+  canOverrideAttendance: boolean;
+  canApproveAttendance: boolean;
+  canOnboardStudent: boolean;
+  canViewAuditLogs: boolean;
+  canExportReports: boolean;
+  scopeLabel: string;
+}
+
 export interface StudentAttendanceRecord {
   regNumber: string;
   name: string;
@@ -30,6 +43,8 @@ export interface ClassSession {
   manualChangesCount: number;
   updatedLabel: string;
   isHistory?: boolean;
+  approvedBy?: string;
+  approvedAt?: string;
   students: StudentAttendanceRecord[];
 }
 
@@ -51,6 +66,7 @@ export interface EcapStudentRecord {
   enrollmentStatus: 'Active' | 'Inactive';
   verifiedAt: string;
   faceOnboarded: boolean;
+  onboardedBy?: string;
 }
 
 export interface AppNotification {
@@ -59,15 +75,52 @@ export interface AppNotification {
   detail: string;
   timeLabel: string;
   unread: boolean;
-  targetRoute?: 'attendance-review' | 'onboarding-entry' | 'attendance-list';
+  createdAt?: number;
+  targetRoute?: 'attendance-review' | 'onboarding-entry' | 'attendance-list' | 'reports';
   targetSessionId?: string;
 }
 
 export interface FacultyProfile {
   name: string;
   initials: string;
+  email: string;
   department: string;
   employeeId: string;
-  role: string;
+  role: InstitutionalRole;
+  roleTitle: string;
   assignedSections: string[];
+  lastLoginAt: string;
+  authProvider: 'firebase' | 'institutional';
+}
+
+export type AuditActionType =
+  | 'AUTH_LOGIN'
+  | 'AUTH_LOGOUT'
+  | 'SESSION_STARTED'
+  | 'SESSION_CANCELLED'
+  | 'ATTENDANCE_OVERRIDE'
+  | 'SESSION_APPROVED'
+  | 'STUDENT_ECAP_LOOKUP'
+  | 'STUDENT_ONBOARDED'
+  | 'SETTINGS_UPDATED'
+  | 'SYSTEM_SEEDED';
+
+export interface AuditLogEntry {
+  id: string;
+  action: AuditActionType;
+  actorName: string;
+  actorId: string;
+  actorRole: InstitutionalRole;
+  targetType: 'session' | 'student' | 'auth' | 'system';
+  targetId: string;
+  summary: string;
+  timestampIso: string;
+  timeLabel: string;
+}
+
+export interface AppSettings {
+  autoSyncEcap: boolean;
+  lowConfidenceAlerts: boolean;
+  requireOverrideReason: boolean;
+  compactCards: boolean;
 }

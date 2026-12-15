@@ -1,19 +1,40 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  INITIAL_AUDIT_LOGS,
   INITIAL_ECAP_DIRECTORY,
   INITIAL_FACULTY,
   INITIAL_NOTIFICATIONS,
   INITIAL_SCOPE,
   INITIAL_SESSIONS,
+  INITIAL_SETTINGS,
 } from './seedData';
 import type {
   AcademicScope,
   AppNotification,
+  AppSettings,
+  AuditActionType,
+  AuditLogEntry,
   ClassSession,
   EcapStudentRecord,
   FacultyProfile,
+  RolePermissions,
   StudentAttendanceStatus,
 } from './types';
+import { ROLE_PERMISSIONS } from '@/services/rbac';
+import { authenticateUser, signOutUser } from '@/services/authService';
+import {
+  addNotificationToFirestore,
+  markNotificationReadInFirestore,
+  resetFirestoreSeed,
+  saveSessionToFirestore,
+  saveStudentToFirestore,
+  seedFirestoreIfEmpty,
+  subscribeToAuditLogs,
+  subscribeToNotifications,
+  subscribeToSessions,
+  subscribeToStudents,
+  writeAuditLogToFirestore,
+} from '@/services/firestoreService';
 
 interface AppState {
   isAuthenticated: boolean;
@@ -25,13 +46,17 @@ interface AppState {
   onboardingRegNumber: string;
   selectedEcapStudent: EcapStudentRecord | null;
   notifications: AppNotification[];
+  auditLogs: AuditLogEntry[];
+  settings: AppSettings;
+  firestoreConnected: boolean;
 }
 
 interface AppStateContextValue extends AppState {
   activeSession: ClassSession;
   unreadCount: number;
-  signIn: (employeeId: string) => void;
-  signOut: () => void;
+  permissions: RolePermissions;
+  signIn: (identifier: string, password: string) => Promise<void>;
+  signOut: () => Promise<void>;
   selectSession: (sessionId: string) => void;
   startSessionProcessing: (sessionId: string) => void;
   completeSessionProcessing: (sessionId: string) => void;
@@ -48,22 +73,36 @@ interface AppStateContextValue extends AppState {
   completeStudentOnboarding: (regNumber: string) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
+  updateSettings: (partial: Partial<AppSettings>) => void;
   resetDemoState: () => void;
 }
 
-const STORAGE_KEY = 'vignan_scams_mobile_state_v1';
+const STORAGE_KEY = 'vignan_scams_mobile_state_v2';
 
 const getInitialState = (): AppState => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as AppState;
+      const parsed = JSON.parse(raw) as Partial<AppState>;
       if (parsed && Array.isArray(parsed.sessions) && parsed.faculty) {
-        return parsed;
+        return {
+          isAuthenticated: Boolean(parsed.isAuthenticated),
+          faculty: parsed.faculty,
+          sessions: parsed.sessions,
+          activeSessionId: parsed.activeSessionId ?? 'cs301',
+          ecapDirectory: parsed.ecapDirectory ?? INITIAL_ECAP_DIRECTORY,
+          onboardingScope: parsed.onboardingScope ?? INITIAL_SCOPE,
+          onboardingRegNumber: parsed.onboardingRegNumber ?? '22L31A0514',
+          selectedEcapStudent: parsed.selectedEcapStudent ?? INITIAL_ECAP_DIRECTORY[0],
+          notifications: parsed.notifications ?? INITIAL_NOTIFICATIONS,
+          auditLogs: parsed.auditLogs ?? INITIAL_AUDIT_LOGS,
+          settings: parsed.settings ?? INITIAL_SETTINGS,
+          firestoreConnected: false,
+        };
       }
     }
   } catch {
-    // Ignore storage parse errors and fall back to seed data
+    // Ignore storage parse errors
   }
   return {
     isAuthenticated: false,
@@ -75,6 +114,9 @@ const getInitialState = (): AppState => {
     onboardingRegNumber: '22L31A0514',
     selectedEcapStudent: INITIAL_ECAP_DIRECTORY[0],
     notifications: INITIAL_NOTIFICATIONS,
+    auditLogs: INITIAL_AUDIT_LOGS,
+    settings: INITIAL_SETTINGS,
+    firestoreConnected: false,
   };
 };
 
@@ -91,10 +133,66 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [state]);
 
-  const activeSession = useMemo(() => {
-    return (
-      state.sessions.find((s) => s.id === state.activeSessionId) ?? state.sessions[0]
+  // Real-time Cloud Firestore subscriptions + automatic seed
+  useEffect(() => {
+    let active = true;
+    seedFirestoreIfEmpty(
+      INITIAL_SESSIONS,
+      INITIAL_ECAP_DIRECTORY,
+      INITIAL_NOTIFICATIONS,
+      INITIAL_AUDIT_LOGS[0]
+    ).then((ok) => {
+      if (active && ok) {
+        setState((prev) => ({ ...prev, firestoreConnected: true }));
+      }
+    });
+
+    const unsubSessions = subscribeToSessions(
+      (sessions) => {
+        if (!active) return;
+        setState((prev) => ({ ...prev, sessions, firestoreConnected: true }));
+      },
+      () => {
+        if (!active) return;
+        setState((prev) => ({ ...prev, firestoreConnected: false }));
+      }
     );
+
+    const unsubStudents = subscribeToStudents(
+      (ecapDirectory) => {
+        if (!active) return;
+        setState((prev) => ({ ...prev, ecapDirectory, firestoreConnected: true }));
+      },
+      () => {}
+    );
+
+    const unsubNotifs = subscribeToNotifications(
+      (notifications) => {
+        if (!active) return;
+        setState((prev) => ({ ...prev, notifications }));
+      },
+      () => {}
+    );
+
+    const unsubAudit = subscribeToAuditLogs(
+      (auditLogs) => {
+        if (!active) return;
+        setState((prev) => ({ ...prev, auditLogs }));
+      },
+      () => {}
+    );
+
+    return () => {
+      active = false;
+      unsubSessions();
+      unsubStudents();
+      unsubNotifs();
+      unsubAudit();
+    };
+  }, []);
+
+  const activeSession = useMemo(() => {
+    return state.sessions.find((s) => s.id === state.activeSessionId) ?? state.sessions[0];
   }, [state.sessions, state.activeSessionId]);
 
   const unreadCount = useMemo(
@@ -102,18 +200,86 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [state.notifications]
   );
 
-  const signIn = (employeeId: string) => {
+  const permissions = useMemo(
+    () => ROLE_PERMISSIONS[state.faculty.role],
+    [state.faculty.role]
+  );
+
+  const recordAudit = (
+    actor: FacultyProfile,
+    action: AuditActionType,
+    targetType: AuditLogEntry['targetType'],
+    targetId: string,
+    summary: string
+  ) => {
+    const entry: AuditLogEntry = {
+      id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      action,
+      actorName: actor.name,
+      actorId: actor.employeeId,
+      actorRole: actor.role,
+      targetType,
+      targetId,
+      summary,
+      timestampIso: new Date().toISOString(),
+      timeLabel: 'Just now',
+    };
+    setState((prev) => ({
+      ...prev,
+      auditLogs: [entry, ...prev.auditLogs].slice(0, 50),
+    }));
+    void writeAuditLogToFirestore(entry);
+  };
+
+  const pushNotification = (
+    title: string,
+    detail: string,
+    targetRoute?: AppNotification['targetRoute'],
+    targetSessionId?: string
+  ) => {
+    const notif: AppNotification = {
+      id: `notif-${Date.now()}`,
+      title,
+      detail,
+      timeLabel: 'Just now',
+      unread: true,
+      createdAt: Date.now(),
+      targetRoute,
+      targetSessionId,
+    };
+    setState((prev) => ({
+      ...prev,
+      notifications: [notif, ...prev.notifications],
+    }));
+    void addNotificationToFirestore(notif);
+  };
+
+  const signIn = async (identifier: string, password: string) => {
+    const { profile } = await authenticateUser(identifier, password);
     setState((prev) => ({
       ...prev,
       isAuthenticated: true,
-      faculty: {
-        ...prev.faculty,
-        employeeId: employeeId.trim() || prev.faculty.employeeId,
-      },
+      faculty: profile,
     }));
+    recordAudit(
+      profile,
+      'AUTH_LOGIN',
+      'auth',
+      profile.employeeId,
+      `Signed in as ${profile.name} (${profile.roleTitle}, ${profile.authProvider} auth).`
+    );
   };
 
-  const signOut = () => {
+  const signOut = async () => {
+    const currentActor = state.faculty;
+    recordAudit(
+      currentActor,
+      'AUTH_LOGOUT',
+      'auth',
+      currentActor.employeeId,
+      `Signed out of institutional session.`
+    );
+    await signOutUser();
     setState((prev) => ({
       ...prev,
       isAuthenticated: false,
@@ -125,35 +291,58 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const startSessionProcessing = (sessionId: string) => {
+    if (!permissions.canStartSession) return;
+    let updated: ClassSession | undefined;
     setState((prev) => ({
       ...prev,
       activeSessionId: sessionId,
-      sessions: prev.sessions.map((s) =>
-        s.id === sessionId ? { ...s, status: 'processing', updatedLabel: 'Capturing now' } : s
-      ),
+      sessions: prev.sessions.map((s) => {
+        if (s.id !== sessionId) return s;
+        updated = { ...s, status: 'processing', updatedLabel: 'Capturing now' };
+        return updated;
+      }),
     }));
+    if (updated) void saveSessionToFirestore(updated);
+    recordAudit(
+      state.faculty,
+      'SESSION_STARTED',
+      'session',
+      sessionId.toUpperCase(),
+      `Started classroom attendance capture for ${updated?.courseName ?? sessionId}.`
+    );
   };
 
   const completeSessionProcessing = (sessionId: string) => {
+    let updated: ClassSession | undefined;
     setState((prev) => ({
       ...prev,
-      sessions: prev.sessions.map((s) =>
-        s.id === sessionId
-          ? { ...s, status: 'needs_review', updatedLabel: 'Ready for review' }
-          : s
-      ),
+      sessions: prev.sessions.map((s) => {
+        if (s.id !== sessionId) return s;
+        updated = { ...s, status: 'needs_review', updatedLabel: 'Ready for review' };
+        return updated;
+      }),
     }));
+    if (updated) void saveSessionToFirestore(updated);
   };
 
   const cancelSessionProcessing = (sessionId: string) => {
+    let updated: ClassSession | undefined;
     setState((prev) => ({
       ...prev,
-      sessions: prev.sessions.map((s) =>
-        s.id === sessionId
-          ? { ...s, status: 'not_started', updatedLabel: 'Scheduled today' }
-          : s
-      ),
+      sessions: prev.sessions.map((s) => {
+        if (s.id !== sessionId) return s;
+        updated = { ...s, status: 'not_started', updatedLabel: 'Scheduled today' };
+        return updated;
+      }),
     }));
+    if (updated) void saveSessionToFirestore(updated);
+    recordAudit(
+      state.faculty,
+      'SESSION_CANCELLED',
+      'session',
+      sessionId.toUpperCase(),
+      `Cancelled active attendance capture before completion.`
+    );
   };
 
   const updateStudentStatus = (
@@ -162,12 +351,20 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     newStatus: StudentAttendanceStatus,
     reason?: string
   ) => {
+    if (!permissions.canOverrideAttendance) return;
+    let updatedSession: ClassSession | undefined;
+    let studentName = regNumber;
+    let prevStatus = '';
+
     setState((prev) => ({
       ...prev,
       sessions: prev.sessions.map((session) => {
         if (session.id !== sessionId) return session;
         const target = session.students.find((st) => st.regNumber === regNumber);
         if (!target || target.status === newStatus) return session;
+
+        studentName = target.name;
+        prevStatus = target.status;
 
         const updatedStudents = session.students.map((st) => {
           if (st.regNumber !== regNumber) return st;
@@ -180,7 +377,6 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           };
         });
 
-        // Adjust aggregate counts relative to the delta so 64-student totals stay consistent
         let presentDelta = 0;
         let absentDelta = 0;
         let uncertainDelta = 0;
@@ -193,7 +389,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (newStatus === 'absent') absentDelta += 1;
         if (newStatus === 'uncertain') uncertainDelta += 1;
 
-        return {
+        updatedSession = {
           ...session,
           presentCount: Math.max(0, session.presentCount + presentDelta),
           absentCount: Math.max(0, session.absentCount + absentDelta),
@@ -201,24 +397,64 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           manualChangesCount: updatedStudents.filter((st) => st.manualOverride).length,
           students: updatedStudents,
         };
+        return updatedSession;
       }),
     }));
+
+    if (updatedSession) {
+      void saveSessionToFirestore(updatedSession);
+      recordAudit(
+        state.faculty,
+        'ATTENDANCE_OVERRIDE',
+        'student',
+        regNumber,
+        `${studentName} (${regNumber}) changed ${prevStatus} → ${newStatus}${
+          reason?.trim() ? ` — Reason: ${reason.trim()}` : ''
+        }.`
+      );
+    }
   };
 
   const approveSession = (sessionId: string) => {
+    if (!permissions.canApproveAttendance) return;
+    let updated: ClassSession | undefined;
+    const nowTime = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
     setState((prev) => ({
       ...prev,
-      sessions: prev.sessions.map((s) =>
-        s.id === sessionId
-          ? {
-              ...s,
-              status: 'approved',
-              uncertainCount: 0,
-              updatedLabel: 'Approved · Just now',
-            }
-          : s
-      ),
+      sessions: prev.sessions.map((s) => {
+        if (s.id !== sessionId) return s;
+        updated = {
+          ...s,
+          status: 'approved',
+          uncertainCount: 0,
+          updatedLabel: 'Approved · Just now',
+          approvedBy: prev.faculty.name,
+          approvedAt: nowTime,
+        };
+        return updated;
+      }),
     }));
+
+    if (updated) {
+      void saveSessionToFirestore(updated);
+      recordAudit(
+        state.faculty,
+        'SESSION_APPROVED',
+        'session',
+        `${updated.courseCode} · ${updated.section}`,
+        `Approved ${updated.courseName} (${updated.presentCount} Present, ${updated.absentCount} Absent) and queued ECAP sync.`
+      );
+      pushNotification(
+        `${updated.courseCode} (${updated.section}) approved`,
+        `${updated.presentCount} Present, ${updated.absentCount} Absent locked and synced to ECAP.`,
+        'reports',
+        updated.id
+      );
+    }
   };
 
   const setOnboardingScope = (scope: AcademicScope) => {
@@ -231,7 +467,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const record: EcapStudentRecord = existing ?? {
       regNumber: normalized,
       name: 'Sriya Lakshmi V.',
-      program: state.onboardingScope.program === 'BTech-CSE' ? 'B.Tech — CSE' : 'B.Tech — CSE',
+      program: 'B.Tech — CSE',
       batch: state.onboardingScope.batch.replace('-', '–'),
       yearSemester:
         state.onboardingScope.semester === 'III-V'
@@ -250,21 +486,54 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ecapDirectory: existing ? prev.ecapDirectory : [record, ...prev.ecapDirectory],
     }));
 
+    if (!existing) void saveStudentToFirestore(record);
+    recordAudit(
+      state.faculty,
+      'STUDENT_ECAP_LOOKUP',
+      'student',
+      normalized,
+      `Queried read-only ECAP record for ${record.name} (${normalized}).`
+    );
     return record;
   };
 
   const completeStudentOnboarding = (regNumber: string) => {
+    if (!permissions.canOnboardStudent) return;
     const normalized = regNumber.trim().toUpperCase();
+    let updatedStudent: EcapStudentRecord | undefined;
+
     setState((prev) => ({
       ...prev,
-      ecapDirectory: prev.ecapDirectory.map((st) =>
-        st.regNumber === normalized ? { ...st, faceOnboarded: true } : st
-      ),
+      ecapDirectory: prev.ecapDirectory.map((st) => {
+        if (st.regNumber !== normalized) return st;
+        updatedStudent = { ...st, faceOnboarded: true, onboardedBy: prev.faculty.name };
+        return updatedStudent;
+      }),
       selectedEcapStudent:
         prev.selectedEcapStudent?.regNumber === normalized
-          ? { ...prev.selectedEcapStudent, faceOnboarded: true }
+          ? {
+              ...prev.selectedEcapStudent,
+              faceOnboarded: true,
+              onboardedBy: prev.faculty.name,
+            }
           : prev.selectedEcapStudent,
     }));
+
+    if (updatedStudent) {
+      void saveStudentToFirestore(updatedStudent);
+      recordAudit(
+        state.faculty,
+        'STUDENT_ONBOARDED',
+        'student',
+        normalized,
+        `Completed consent & guided face onboarding for ${updatedStudent.name} (${normalized}).`
+      );
+      pushNotification(
+        `Student ${updatedStudent.regNumber} onboarded`,
+        `${updatedStudent.name} is now verified for classroom attendance.`,
+        'onboarding-entry'
+      );
+    }
   };
 
   const markNotificationRead = (id: string) => {
@@ -274,19 +543,47 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         n.id === id ? { ...n, unread: false } : n
       ),
     }));
+    void markNotificationReadInFirestore(id);
   };
 
   const markAllNotificationsRead = () => {
+    const ids = state.notifications.filter((n) => n.unread).map((n) => n.id);
     setState((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) => ({ ...n, unread: false })),
     }));
+    for (const id of ids) void markNotificationReadInFirestore(id);
+  };
+
+  const updateSettings = (partial: Partial<AppSettings>) => {
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...partial },
+    }));
+    recordAudit(
+      state.faculty,
+      'SETTINGS_UPDATED',
+      'system',
+      'app_settings',
+      `Updated operational preferences (${Object.keys(partial).join(', ')}).`
+    );
   };
 
   const resetDemoState = () => {
-    const fresh: AppState = {
-      isAuthenticated: true,
-      faculty: INITIAL_FACULTY,
+    const resetAudit: AuditLogEntry = {
+      id: `aud-reset-${Date.now()}`,
+      action: 'SYSTEM_SEEDED',
+      actorName: state.faculty.name,
+      actorId: state.faculty.employeeId,
+      actorRole: state.faculty.role,
+      targetType: 'system',
+      targetId: 'firestore',
+      summary: 'Reset demo sessions, student directory, and notifications to initial baseline.',
+      timestampIso: new Date().toISOString(),
+      timeLabel: 'Just now',
+    };
+    setState((prev) => ({
+      ...prev,
       sessions: INITIAL_SESSIONS,
       activeSessionId: 'cs301',
       ecapDirectory: INITIAL_ECAP_DIRECTORY,
@@ -294,8 +591,14 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       onboardingRegNumber: '22L31A0514',
       selectedEcapStudent: INITIAL_ECAP_DIRECTORY[0],
       notifications: INITIAL_NOTIFICATIONS,
-    };
-    setState(fresh);
+      auditLogs: [resetAudit, ...INITIAL_AUDIT_LOGS],
+    }));
+    void resetFirestoreSeed(
+      INITIAL_SESSIONS,
+      INITIAL_ECAP_DIRECTORY,
+      INITIAL_NOTIFICATIONS,
+      resetAudit
+    );
   };
 
   return (
@@ -304,6 +607,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...state,
         activeSession,
         unreadCount,
+        permissions,
         signIn,
         signOut,
         selectSession,
@@ -317,6 +621,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         completeStudentOnboarding,
         markNotificationRead,
         markAllNotificationsRead,
+        updateSettings,
         resetDemoState,
       }}
     >

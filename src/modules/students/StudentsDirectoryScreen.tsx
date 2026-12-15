@@ -15,7 +15,8 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
   onOpenNotifications,
   onOpenProfile,
 }) => {
-  const { faculty, ecapDirectory, unreadCount, lookupEcapStudent } = useAppState();
+  const { faculty, ecapDirectory, permissions, unreadCount, lookupEcapStudent } =
+    useAppState();
   const { navigate, switchTab, activeTab } = useRouter();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'onboarded'>('all');
@@ -59,14 +60,16 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
               {pendingCount} pending face onboarding
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate('onboarding-entry')}
-            className="min-h-[44px] px-md py-xs bg-primary text-on-primary rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:opacity-95 shrink-0"
-          >
-            <Icon name="person_add" className="text-[18px]" />
-            <span>Onboard</span>
-          </button>
+          {permissions.canOnboardStudent && (
+            <button
+              type="button"
+              onClick={() => navigate('onboarding-entry')}
+              className="min-h-[44px] px-md py-xs bg-primary text-on-primary rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:opacity-95 shrink-0"
+            >
+              <Icon name="person_add" className="text-[18px]" />
+              <span>Onboard</span>
+            </button>
+          )}
         </section>
 
         <section className="flex flex-col gap-sm">

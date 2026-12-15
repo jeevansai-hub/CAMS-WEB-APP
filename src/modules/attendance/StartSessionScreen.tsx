@@ -15,7 +15,8 @@ export const StartSessionScreen: React.FC<StartSessionScreenProps> = ({
   onOpenNotifications,
   onOpenProfile,
 }) => {
-  const { faculty, activeSession, unreadCount, startSessionProcessing } = useAppState();
+  const { faculty, activeSession, permissions, unreadCount, startSessionProcessing } =
+    useAppState();
   const { navigate, goBack, switchTab, activeTab } = useRouter();
 
   const handleStart = () => {
@@ -171,10 +172,22 @@ export const StartSessionScreen: React.FC<StartSessionScreenProps> = ({
 
         {/* Actions */}
         <section aria-label="Session actions" className="flex flex-col gap-sm pt-xs">
+          {!permissions.canStartSession && (
+            <div
+              role="status"
+              className="bg-warning-container border border-outline rounded-md p-md flex items-start gap-sm"
+            >
+              <Icon name="lock" className="text-[18px] text-warning shrink-0 mt-0.5" />
+              <p className="font-label text-label-sm text-on-surface">
+                Read-only role ({faculty.role}): session capture requires Faculty or HOD authorization.
+              </p>
+            </div>
+          )}
           <button
             type="button"
+            disabled={!permissions.canStartSession}
             onClick={handleStart}
-            className="w-full min-h-[52px] px-xl py-md bg-primary text-on-primary rounded-lg inline-flex items-center justify-center gap-sm font-label text-label-lg transition-colors duration-state-change hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue focus-visible:ring-offset-2 active:scale-[0.99]"
+            className="w-full min-h-[52px] px-xl py-md bg-primary text-on-primary rounded-lg inline-flex items-center justify-center gap-sm font-label text-label-lg transition-colors duration-state-change hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue focus-visible:ring-offset-2 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Icon name="play_circle" className="text-[20px]" />
             <span>Start session</span>

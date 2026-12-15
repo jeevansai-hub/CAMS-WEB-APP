@@ -1,6 +1,8 @@
 import type {
   AcademicScope,
   AppNotification,
+  AppSettings,
+  AuditLogEntry,
   ClassSession,
   EcapStudentRecord,
   FacultyProfile,
@@ -10,10 +12,21 @@ import type {
 export const INITIAL_FACULTY: FacultyProfile = {
   name: 'Dr. R. Srinivas',
   initials: 'RS',
+  email: 'r.srinivas@vignan.edu.in',
   department: 'Dept. of CSE',
   employeeId: 'VIIT-CSE-0142',
-  role: 'Professor & Course Coordinator',
+  role: 'FACULTY',
+  roleTitle: 'Professor & Course Coordinator',
   assignedSections: ['CSE-A', 'CSE-B', 'CSE-C'],
+  lastLoginAt: 'Today, 09:15 AM',
+  authProvider: 'institutional',
+};
+
+export const INITIAL_SETTINGS: AppSettings = {
+  autoSyncEcap: true,
+  lowConfidenceAlerts: true,
+  requireOverrideReason: true,
+  compactCards: false,
 };
 
 export const INITIAL_SCOPE: AcademicScope = {
@@ -156,6 +169,8 @@ export const INITIAL_SESSIONS: ClassSession[] = [
     uncertainCount: 0,
     manualChangesCount: 1,
     updatedLabel: 'Updated 25m ago',
+    approvedBy: 'Dr. R. Srinivas',
+    approvedAt: '09:25 AM',
     students: CSE_A_SAMPLE_STUDENTS.map((s) => ({
       ...s,
       status: s.status === 'uncertain' ? 'present' : s.status,
@@ -177,6 +192,8 @@ export const INITIAL_SESSIONS: ClassSession[] = [
     manualChangesCount: 0,
     updatedLabel: 'Updated 1d ago',
     isHistory: true,
+    approvedBy: 'Dr. R. Srinivas',
+    approvedAt: 'Yesterday, 02:55 PM',
     students: CSE_A_SAMPLE_STUDENTS.map((s) => ({
       ...s,
       status: s.status === 'uncertain' ? 'present' : s.status,
@@ -228,6 +245,7 @@ export const INITIAL_ECAP_DIRECTORY: EcapStudentRecord[] = [
     enrollmentStatus: 'Active',
     verifiedAt: '14 Dec 2026, 08:15 AM',
     faceOnboarded: true,
+    onboardedBy: 'Dr. R. Srinivas',
   },
   {
     regNumber: '22L31A0503',
@@ -239,6 +257,7 @@ export const INITIAL_ECAP_DIRECTORY: EcapStudentRecord[] = [
     enrollmentStatus: 'Active',
     verifiedAt: '14 Dec 2026, 08:10 AM',
     faceOnboarded: true,
+    onboardedBy: 'Dr. R. Srinivas',
   },
 ];
 
@@ -249,6 +268,7 @@ export const INITIAL_NOTIFICATIONS: AppNotification[] = [
     detail: '2 uncertain captures require faculty verification before ECAP sync.',
     timeLabel: '10m ago',
     unread: true,
+    createdAt: Date.now() - 600_000,
     targetRoute: 'attendance-review',
     targetSessionId: 'cs303',
   },
@@ -258,6 +278,7 @@ export const INITIAL_NOTIFICATIONS: AppNotification[] = [
     detail: 'CSE-A & CSE-B students awaiting guided face scan.',
     timeLabel: '35m ago',
     unread: true,
+    createdAt: Date.now() - 2_100_000,
     targetRoute: 'onboarding-entry',
   },
   {
@@ -266,6 +287,34 @@ export const INITIAL_NOTIFICATIONS: AppNotification[] = [
     detail: '59 Present, 3 Absent locked and confirmed by ECAP.',
     timeLabel: '25m ago',
     unread: true,
+    createdAt: Date.now() - 1_500_000,
     targetRoute: 'attendance-list',
+  },
+];
+
+export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
+  {
+    id: 'aud-seed-1',
+    action: 'SESSION_APPROVED',
+    actorName: 'Dr. R. Srinivas',
+    actorId: 'VIIT-CSE-0142',
+    actorRole: 'FACULTY',
+    targetType: 'session',
+    targetId: 'CS302 · CSE-B',
+    summary: 'Approved Database Management Systems (59 Present, 3 Absent) and queued ECAP sync.',
+    timestampIso: new Date(Date.now() - 1_500_000).toISOString(),
+    timeLabel: '25m ago',
+  },
+  {
+    id: 'aud-seed-2',
+    action: 'ATTENDANCE_OVERRIDE',
+    actorName: 'Dr. R. Srinivas',
+    actorId: 'VIIT-CSE-0142',
+    actorRole: 'FACULTY',
+    targetType: 'student',
+    targetId: '22L31A0508',
+    summary: 'Sai Teja Goud marked Present (Original: Absent) — Reason: Verified student in front row.',
+    timestampIso: new Date(Date.now() - 2_400_000).toISOString(),
+    timeLabel: '40m ago',
   },
 ];

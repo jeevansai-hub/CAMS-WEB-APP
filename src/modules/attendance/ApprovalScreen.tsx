@@ -15,7 +15,8 @@ export const ApprovalScreen: React.FC<ApprovalScreenProps> = ({
   onOpenNotifications,
   onOpenProfile,
 }) => {
-  const { faculty, activeSession, unreadCount, approveSession } = useAppState();
+  const { faculty, activeSession, permissions, unreadCount, approveSession } =
+    useAppState();
   const { navigate, goBack, switchTab, activeTab } = useRouter();
 
   const alreadyApproved = activeSession.status === 'approved';
@@ -198,13 +199,24 @@ export const ApprovalScreen: React.FC<ApprovalScreenProps> = ({
 
         {/* Primary & Secondary Actions */}
         <section aria-label="Approval actions" className="flex flex-col gap-sm">
+          {!alreadyApproved && !permissions.canApproveAttendance && (
+            <div
+              role="status"
+              className="bg-warning-container border border-outline rounded-md p-md flex items-start gap-sm"
+            >
+              <Icon name="lock" className="text-[18px] text-warning shrink-0 mt-0.5" />
+              <p className="font-label text-label-sm text-on-surface">
+                Read-only role ({faculty.role}): attendance approval requires Faculty or HOD authorization.
+              </p>
+            </div>
+          )}
           {!alreadyApproved ? (
             <button
               type="button"
-              disabled={!confirmed}
+              disabled={!confirmed || !permissions.canApproveAttendance}
               onClick={handleApprove}
               className={`w-full min-h-[52px] px-xl py-md rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm transition-colors duration-state-change ${
-                confirmed
+                confirmed && permissions.canApproveAttendance
                   ? 'bg-primary text-on-primary hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue focus-visible:ring-offset-2'
                   : 'bg-muted-blue text-on-surface opacity-60 cursor-not-allowed'
               }`}

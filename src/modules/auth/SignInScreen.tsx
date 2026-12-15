@@ -2,20 +2,24 @@ import React, { useState } from 'react';
 import { Icon } from '@/design-system/Icon';
 import { useAppState } from '@/state/AppStateContext';
 import { useRouter } from '@/app/router';
+import { requestPasswordReset } from '@/services/authService';
+import { INSTITUTIONAL_DIRECTORY } from '@/services/rbac';
 
 export const SignInScreen: React.FC = () => {
   const { signIn } = useAppState();
   const { navigate } = useRouter();
 
   const [employeeId, setEmployeeId] = useState('r.srinivas@vignan.edu.in');
-  const [password, setPassword] = useState('••••••••••');
+  const [password, setPassword] = useState('Vignan@2026');
   const [showPassword, setShowPassword] = useState(false);
   const [idError, setIdError] = useState(false);
   const [pwError, setPwError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [infoModal, setInfoModal] = useState<string | null>(null);
+  const [modalMode, setModalMode] = useState<'forgot' | 'support' | 'privacy' | 'accessibility' | null>(null);
+  const [resetEmail, setResetEmail] = useState('r.srinivas@vignan.edu.in');
+  const [resetStatus, setResetStatus] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const validId = employeeId.trim().length > 0;
     const validPw = password.length > 0;
@@ -24,11 +28,23 @@ export const SignInScreen: React.FC = () => {
     if (!validId || !validPw) return;
 
     setIsSubmitting(true);
-    window.setTimeout(() => {
-      signIn(employeeId);
-      setIsSubmitting(false);
+    try {
+      await signIn(employeeId, password);
       navigate('faculty-home', { replace: true });
-    }, 350);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handlePasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetEmail.trim()) return;
+    const res = await requestPasswordReset(resetEmail);
+    setResetStatus(
+      res.sentViaFirebase
+        ? `Password reset email sent to ${resetEmail.trim()}.`
+        : `Reset request logged for ${resetEmail.trim()}. Contact VIIT IT Helpdesk (Ext. 2410) if you do not receive an email.`
+    );
   };
 
   return (
@@ -143,11 +159,11 @@ export const SignInScreen: React.FC = () => {
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() =>
-                  setInfoModal(
-                    'Password resets are managed by the Vignan VIIT IT Helpdesk & ECAP Cell. Contact support@vignan.edu.in with your Employee ID.'
-                  )
-                }
+                onClick={() => {
+                  setResetStatus(null);
+                  setResetEmail(employeeId.includes('@') ? employeeId : '');
+                  setModalMode('forgot');
+                }}
                 className="min-h-[44px] inline-flex items-center px-xs font-label text-label-md text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue rounded-sm"
               >
                 Forgot password?
@@ -183,18 +199,14 @@ export const SignInScreen: React.FC = () => {
       </main>
 
       {/* Support and legal footer */}
-      <footer className="flex flex-col items-center gap-sm pt-md pb-sm text-center">
+      <footer className="flex flex-col items-center gap-xs pt-sm pb-xs text-center">
         <div className="flex flex-col items-center">
           <span className="font-caption text-caption text-on-surface-variant">
             Need help signing in?
           </span>
           <button
             type="button"
-            onClick={() =>
-              setInfoModal(
-                'Institutional Support: Academic Block A, Room 104 · Ext. 2410 · scams-support@vignan.edu.in'
-              )
-            }
+            onClick={() => setModalMode('support')}
             className="min-h-[44px] inline-flex items-center px-sm font-label text-label-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue rounded-sm"
           >
             Contact institutional support
@@ -204,11 +216,7 @@ export const SignInScreen: React.FC = () => {
         <div className="flex items-center justify-center gap-md text-on-surface-variant">
           <button
             type="button"
-            onClick={() =>
-              setInfoModal(
-                'Privacy Policy: Attendance evidence and ECAP verification records are restricted to authorized faculty and academic leadership.'
-              )
-            }
+            onClick={() => setModalMode('privacy')}
             className="min-h-[44px] inline-flex items-center px-xs font-caption text-caption text-on-surface-variant hover:text-primary rounded-sm"
           >
             Privacy policy
@@ -216,11 +224,7 @@ export const SignInScreen: React.FC = () => {
           <span aria-hidden="true" className="text-on-surface-variant">·</span>
           <button
             type="button"
-            onClick={() =>
-              setInfoModal(
-                'Accessibility: Vignan SCAMS supports 44dp minimum touch targets, screen-reader landmarks, and high-contrast institutional tokens.'
-              )
-            }
+            onClick={() => setModalMode('accessibility')}
             className="min-h-[44px] inline-flex items-center px-xs font-caption text-caption text-on-surface-variant hover:text-primary rounded-sm"
           >
             Accessibility
@@ -228,37 +232,128 @@ export const SignInScreen: React.FC = () => {
         </div>
       </footer>
 
-      {/* Support / Info Modal */}
-      {infoModal && (
+      {/* Interactive Modals */}
+      {modalMode && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#123047]/40 p-md"
           role="dialog"
           aria-modal="true"
-          onClick={() => setInfoModal(null)}
+          onClick={() => setModalMode(null)}
         >
           <div
-            className="w-full max-w-md bg-surface rounded-xl border border-outline p-lg shadow-xl flex flex-col gap-md"
+            className="w-full max-w-md bg-surface rounded-xl border border-outline p-lg shadow-xl flex flex-col gap-md max-h-[85dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <span className="font-title text-title-lg text-on-surface">Institutional info</span>
+              <span className="font-title text-title-lg text-on-surface">
+                {modalMode === 'forgot'
+                  ? 'Reset institutional password'
+                  : modalMode === 'support'
+                  ? 'Institutional support'
+                  : modalMode === 'privacy'
+                  ? 'Privacy policy'
+                  : 'Accessibility'}
+              </span>
               <button
                 type="button"
-                onClick={() => setInfoModal(null)}
+                onClick={() => setModalMode(null)}
                 aria-label="Close dialog"
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full hover:bg-surface-variant"
               >
                 <Icon name="close" className="text-[20px]" />
               </button>
             </div>
-            <p className="font-body text-body-md text-on-surface-variant text-pretty">{infoModal}</p>
-            <button
-              type="button"
-              onClick={() => setInfoModal(null)}
-              className="w-full min-h-[44px] bg-primary text-on-primary rounded-lg font-label text-label-md"
-            >
-              Got it
-            </button>
+
+            {modalMode === 'forgot' && (
+              <form onSubmit={handlePasswordReset} className="flex flex-col gap-md">
+                <p className="font-body text-body-md text-on-surface-variant">
+                  Enter your institutional email to receive a password reset link.
+                </p>
+                <input
+                  type="email"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  placeholder="name@vignan.edu.in"
+                  className="min-h-[44px] w-full px-md py-sm bg-surface border border-outline rounded-md font-body text-body-md"
+                />
+                {resetStatus && (
+                  <p className="font-caption text-caption text-success bg-success-container border border-outline rounded-md p-sm">
+                    {resetStatus}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  className="w-full min-h-[44px] bg-primary text-on-primary rounded-lg font-label text-label-md"
+                >
+                  Send reset link
+                </button>
+              </form>
+            )}
+
+            {modalMode === 'support' && (
+              <div className="flex flex-col gap-md">
+                <p className="font-body text-body-md text-on-surface-variant">
+                  Academic Block A, Room 104 · Ext. 2410 · scams-support@vignan.edu.in
+                </p>
+                <div className="border-t border-outline pt-md flex flex-col gap-sm">
+                  <span className="font-label text-label-sm text-on-surface">
+                    Verified directory accounts (tap to autofill):
+                  </span>
+                  {INSTITUTIONAL_DIRECTORY.map((acct) => (
+                    <button
+                      key={acct.email}
+                      type="button"
+                      onClick={() => {
+                        setEmployeeId(acct.email);
+                        setPassword('Vignan@2026');
+                        setIdError(false);
+                        setPwError(false);
+                        setModalMode(null);
+                      }}
+                      className="w-full text-left p-sm rounded-lg border border-outline hover:bg-primary-container flex items-center justify-between gap-sm"
+                    >
+                      <div className="flex flex-col">
+                        <span className="font-label text-label-md text-on-surface">
+                          {acct.profile.name}
+                        </span>
+                        <span className="font-caption text-caption text-on-surface-variant">
+                          {acct.email}
+                        </span>
+                      </div>
+                      <span className="px-sm py-0.5 rounded-full bg-primary-container text-primary font-caption text-caption">
+                        {acct.profile.role}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {modalMode === 'privacy' && (
+              <p className="font-body text-body-md text-on-surface-variant text-pretty">
+                Attendance evidence, student onboarding records, and ECAP sync logs are
+                restricted to authorized Vignan VIIT personnel and preserved in an
+                immutable audit trail.
+              </p>
+            )}
+
+            {modalMode === 'accessibility' && (
+              <p className="font-body text-body-md text-on-surface-variant text-pretty">
+                Vignan SCAMS implements 44px minimum touch targets, semantic landmarks,
+                high-contrast institutional color tokens, and keyboard focus rings.
+              </p>
+            )}
+
+            {modalMode !== 'forgot' && (
+              <button
+                type="button"
+                onClick={() => setModalMode(null)}
+                className="w-full min-h-[44px] bg-primary text-on-primary rounded-lg font-label text-label-md"
+              >
+                Close
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -1,0 +1,172 @@
+import {
+  collection,
+  doc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { firestoreDb } from '@/config/firebase';
+import type {
+  AppNotification,
+  AuditLogEntry,
+  ClassSession,
+  EcapStudentRecord,
+} from '@/state/types';
+
+export async function seedFirestoreIfEmpty(
+  sessions: ClassSession[],
+  students: EcapStudentRecord[],
+  notifications: AppNotification[],
+  initialAudit: AuditLogEntry
+): Promise<boolean> {
+  try {
+    const snap = await getDocs(query(collection(firestoreDb, 'sessions'), limit(1)));
+    if (!snap.empty) return true;
+
+    const batch = writeBatch(firestoreDb);
+    for (const s of sessions) {
+      batch.set(doc(firestoreDb, 'sessions', s.id), s);
+    }
+    for (const st of students) {
+      batch.set(doc(firestoreDb, 'students', st.regNumber), st);
+    }
+    for (const n of notifications) {
+      batch.set(doc(firestoreDb, 'notifications', n.id), n);
+    }
+    batch.set(doc(firestoreDb, 'audit_logs', initialAudit.id), initialAudit);
+    await batch.commit();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function resetFirestoreSeed(
+  sessions: ClassSession[],
+  students: EcapStudentRecord[],
+  notifications: AppNotification[],
+  resetAudit: AuditLogEntry
+): Promise<boolean> {
+  try {
+    const batch = writeBatch(firestoreDb);
+    for (const s of sessions) {
+      batch.set(doc(firestoreDb, 'sessions', s.id), s);
+    }
+    for (const st of students) {
+      batch.set(doc(firestoreDb, 'students', st.regNumber), st);
+    }
+    for (const n of notifications) {
+      batch.set(doc(firestoreDb, 'notifications', n.id), n);
+    }
+    batch.set(doc(firestoreDb, 'audit_logs', resetAudit.id), resetAudit);
+    await batch.commit();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeToSessions(
+  onData: (sessions: ClassSession[]) => void,
+  onError: () => void
+) {
+  return onSnapshot(
+    collection(firestoreDb, 'sessions'),
+    (snap) => {
+      if (snap.empty) return;
+      const list = snap.docs.map((d) => d.data() as ClassSession);
+      onData(list);
+    },
+    () => onError()
+  );
+}
+
+export function subscribeToStudents(
+  onData: (students: EcapStudentRecord[]) => void,
+  onError: () => void
+) {
+  return onSnapshot(
+    collection(firestoreDb, 'students'),
+    (snap) => {
+      if (snap.empty) return;
+      const list = snap.docs.map((d) => d.data() as EcapStudentRecord);
+      onData(list);
+    },
+    () => onError()
+  );
+}
+
+export function subscribeToNotifications(
+  onData: (notifications: AppNotification[]) => void,
+  onError: () => void
+) {
+  return onSnapshot(
+    query(collection(firestoreDb, 'notifications'), orderBy('createdAt', 'desc'), limit(25)),
+    (snap) => {
+      if (snap.empty) return;
+      const list = snap.docs.map((d) => d.data() as AppNotification);
+      onData(list);
+    },
+    () => onError()
+  );
+}
+
+export function subscribeToAuditLogs(
+  onData: (logs: AuditLogEntry[]) => void,
+  onError: () => void
+) {
+  return onSnapshot(
+    query(collection(firestoreDb, 'audit_logs'), orderBy('timestampIso', 'desc'), limit(50)),
+    (snap) => {
+      if (snap.empty) return;
+      const list = snap.docs.map((d) => d.data() as AuditLogEntry);
+      onData(list);
+    },
+    () => onError()
+  );
+}
+
+export async function saveSessionToFirestore(session: ClassSession): Promise<void> {
+  try {
+    await setDoc(doc(firestoreDb, 'sessions', session.id), session);
+  } catch {
+    // Offline/rules fallback handled by local state
+  }
+}
+
+export async function saveStudentToFirestore(student: EcapStudentRecord): Promise<void> {
+  try {
+    await setDoc(doc(firestoreDb, 'students', student.regNumber), student);
+  } catch {
+    // Offline/rules fallback handled by local state
+  }
+}
+
+export async function addNotificationToFirestore(notif: AppNotification): Promise<void> {
+  try {
+    await setDoc(doc(firestoreDb, 'notifications', notif.id), notif);
+  } catch {
+    // Offline/rules fallback
+  }
+}
+
+export async function markNotificationReadInFirestore(id: string): Promise<void> {
+  try {
+    await updateDoc(doc(firestoreDb, 'notifications', id), { unread: false });
+  } catch {
+    // Offline/rules fallback
+  }
+}
+
+export async function writeAuditLogToFirestore(entry: AuditLogEntry): Promise<void> {
+  try {
+    await setDoc(doc(firestoreDb, 'audit_logs', entry.id), entry);
+  } catch {
+    // Offline/rules fallback
+  }
+}
