@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { TopAppBar } from '@/design-system/TopAppBar';
 import { Stepper } from '@/design-system/Stepper';
 import { Badge } from '@/design-system/Badge';
@@ -16,6 +16,9 @@ import {
 } from '@/services/storageService';
 import type { CapturedFaceFrame, FaceAngle, FaceExtractionRecord } from '@/state/types';
 
+type CaptureWorkflow = 'photo3' | 'videokyc';
+type CameraFacing = 'user' | 'environment';
+
 const ANGLES: Array<{ angle: FaceAngle; label: string; prompt: string }> = [
   { angle: 'front', label: 'Front Pose', prompt: '1/3 · Look straight at the camera' },
   { angle: 'left', label: 'Left Profile', prompt: '2/3 · Turn head slightly left' },
@@ -32,20 +35,42 @@ export const FaceScanScreen: React.FC = () => {
   const recordedChunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
 
+  const [workflow, setWorkflow] = useState<CaptureWorkflow>('photo3');
+  const [facing, setFacing] = useState<CameraFacing>('user');
   const [cameraMode, setCameraMode] = useState<'loading' | 'camera' | 'synthetic'>('loading');
   const [frames, setFrames] = useState<Partial<Record<FaceAngle, CapturedFaceFrame>>>({});
   const [activeAngleIdx, setActiveAngleIdx] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
 
+  // Video KYC guided recording state
+  const [kycRunning, setKycRunning] = useState(false);
+  const [kycStep, setKycStep] = useState(0);
+
   const student = selectedEcapStudent;
   const currentAngle = ANGLES[activeAngleIdx];
   const capturedCount = ANGLES.filter((a) => Boolean(frames[a.angle])).length;
   const allCaptured = capturedCount === 3;
 
-  // Initialize WebRTC camera + MediaRecorder, fallback cleanly to studio test feed
+  const stopActiveStream = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }, []);
+
+  // Initialize WebRTC camera with selected facingMode ('user' = Front, 'environment' = Back)
   useEffect(() => {
     let active = true;
+    setCameraMode('loading');
+    stopActiveStream();
 
     async function initCamera() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -54,7 +79,7 @@ export const FaceScanScreen: React.FC = () => {
       }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 540 } },
+          video: { facingMode: facing, width: { ideal: 480 }, height: { ideal: 540 } },
           audio: false,
         });
         if (!active) {
@@ -89,18 +114,9 @@ export const FaceScanScreen: React.FC = () => {
 
     return () => {
       active = false;
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        try {
-          mediaRecorderRef.current.stop();
-        } catch {
-          // ignore
-        }
-      }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-      }
+      stopActiveStream();
     };
-  }, []);
+  }, [facing, stopActiveStream]);
 
   // Recording duration timer
   useEffect(() => {
@@ -112,68 +128,97 @@ export const FaceScanScreen: React.FC = () => {
   // Draw synthetic studio preview when in synthetic mode
   useEffect(() => {
     if (cameraMode !== 'synthetic' || !previewCanvasRef.current || !student) return;
+    const angleForPreview = kycRunning ? ANGLES[kycStep].angle : currentAngle.angle;
     drawSyntheticFacePose(
       previewCanvasRef.current,
-      currentAngle.angle,
+      angleForPreview,
       student.name,
       student.regNumber
     );
-  }, [cameraMode, activeAngleIdx, currentAngle.angle, student]);
+  }, [cameraMode, activeAngleIdx, currentAngle.angle, kycRunning, kycStep, student]);
+
+  const dept = student?.department || 'CSE';
+  const folderPath = student
+    ? buildStudentFolderPath(dept, student.batch, student.regNumber)
+    : '';
+
+  const captureAngle = useCallback(
+    (angleIdx: number) => {
+      if (!student) return;
+      const target = ANGLES[angleIdx];
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 360;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      if (cameraMode === 'camera' && videoRef.current && videoRef.current.readyState >= 2) {
+        if (facing === 'user') {
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      } else {
+        drawSyntheticFacePose(canvas, target.angle, student.name, student.regNumber);
+      }
+
+      const dataUrl = canvas.toDataURL('image/png');
+      const sizeBytes = Math.round((dataUrl.length * 3) / 4);
+      const { brightnessScore, qualityScore } = analyzeCanvasMetrics(canvas);
+      const nowTime = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+
+      const captured: CapturedFaceFrame = {
+        angle: target.angle,
+        label: target.label,
+        fileName: `${student.regNumber}_${target.angle}.png`,
+        storagePath: `${folderPath}/${target.angle}.png`,
+        dataUrl,
+        sizeBytes,
+        qualityScore,
+        brightnessScore,
+        capturedAt: nowTime,
+      };
+
+      setFrames((prev) => {
+        const next = { ...prev, [target.angle]: captured };
+        const nextMissing = ANGLES.findIndex((a) => !next[a.angle]);
+        if (nextMissing !== -1) setActiveAngleIdx(nextMissing);
+        return next;
+      });
+    },
+    [cameraMode, facing, folderPath, student]
+  );
+
+  // Guided Video KYC automatic 3-step capture sequence
+  useEffect(() => {
+    if (!kycRunning) return;
+    if (kycStep >= 3) {
+      setKycRunning(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      captureAngle(kycStep);
+      setKycStep((s) => s + 1);
+    }, 1100);
+    return () => window.clearTimeout(timer);
+  }, [kycRunning, kycStep, captureAngle]);
 
   if (!student) return null;
 
-  const dept = student.department || 'CSE';
-  const folderPath = buildStudentFolderPath(dept, student.batch, student.regNumber);
-
-  const captureAngle = (angleIdx: number) => {
-    const target = ANGLES[angleIdx];
-    const canvas = document.createElement('canvas');
-    canvas.width = 320;
-    canvas.height = 360;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    if (cameraMode === 'camera' && videoRef.current && videoRef.current.readyState >= 2) {
-      ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-    } else {
-      drawSyntheticFacePose(canvas, target.angle, student.name, student.regNumber);
-    }
-
-    const dataUrl = canvas.toDataURL('image/png');
-    const sizeBytes = Math.round((dataUrl.length * 3) / 4);
-    const { brightnessScore, qualityScore } = analyzeCanvasMetrics(canvas);
-    const nowTime = new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-
-    const captured: CapturedFaceFrame = {
-      angle: target.angle,
-      label: target.label,
-      fileName: `${student.regNumber}_${target.angle}.png`,
-      storagePath: `${folderPath}/${target.angle}.png`,
-      dataUrl,
-      sizeBytes,
-      qualityScore,
-      brightnessScore,
-      capturedAt: nowTime,
-    };
-
-    setFrames((prev) => {
-      const next = { ...prev, [target.angle]: captured };
-      // Advance to next uncaptured angle automatically
-      const nextMissing = ANGLES.findIndex((a) => !next[a.angle]);
-      if (nextMissing !== -1) setActiveAngleIdx(nextMissing);
-      return next;
-    });
+  const handleStartVideoKyc = () => {
+    setFrames({});
+    setKycStep(0);
+    setKycRunning(true);
   };
 
   const handleAutoCaptureRemaining = () => {
     ANGLES.forEach((a, idx) => {
-      if (!frames[a.angle]) {
-        captureAngle(idx);
-      }
+      if (!frames[a.angle]) captureAngle(idx);
     });
   };
 
@@ -181,7 +226,6 @@ export const FaceScanScreen: React.FC = () => {
     if (!allCaptured || isSaving) return;
     setIsSaving(true);
 
-    // Stop active MediaRecorder if running
     let recordingBlob: Blob | null = null;
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       try {
@@ -196,7 +240,6 @@ export const FaceScanScreen: React.FC = () => {
 
     const orderedFrames = ANGLES.map((a) => frames[a.angle]!).filter(Boolean);
 
-    // Attempt Firebase Cloud Storage upload for each PNG (falls back to dataUrl cleanly)
     const uploadedFrames = await Promise.all(
       orderedFrames.map(async (f) => {
         const storageUrl = await uploadFaceFrameToStorage(f);
@@ -219,7 +262,7 @@ export const FaceScanScreen: React.FC = () => {
       livenessScore: avgQuality,
       captureMode: cameraMode === 'camera' ? 'camera' : 'synthetic',
       recordingFileName: `${student.regNumber}_scan.webm`,
-      recordingDurationSec: Math.max(2, recordSeconds),
+      recordingDurationSec: Math.max(3, recordSeconds),
       recordingMimeType: 'video/webm',
       recordingUrl,
       extractedAt: new Date().toLocaleString([], {
@@ -240,16 +283,17 @@ export const FaceScanScreen: React.FC = () => {
   return (
     <div className="min-h-full w-full bg-surface-variant flex flex-col">
       <TopAppBar
-        title="3-angle face capture"
+        title="Face capture & Video KYC"
         mode="onboarding"
         onBack={() => goBack('onboarding-consent')}
         backLabel="Back to Consent"
         onOpenHelp={() => navigate('onboarding-entry')}
       />
 
-      <main className="flex-1 px-page-margin pt-20 pb-12 flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin pt-20 pb-12 flex flex-col gap-md">
         <Stepper currentStep={4} />
 
+        {/* Student Context & Live Status */}
         <section className="flex items-center justify-between gap-sm">
           <div className="flex flex-col min-w-0">
             <h1 className="font-title text-title-lg text-on-surface truncate">
@@ -261,26 +305,67 @@ export const FaceScanScreen: React.FC = () => {
           </div>
           <Badge
             variant={allCaptured ? 'success' : 'status'}
-            icon={cameraMode === 'camera' ? 'videocam' : 'photo_camera'}
+            icon={workflow === 'videokyc' ? 'videocam' : 'photo_camera'}
           >
             {allCaptured
               ? '3/3 PNGs ready'
+              : kycRunning
+              ? `KYC ${kycStep + 1}/3`
               : cameraMode === 'camera'
               ? `REC ${recordSeconds}s`
-              : 'Studio capture'}
+              : 'Studio feed'}
           </Badge>
         </section>
 
-        {/* Live Camera / Studio Frame */}
-        <article className="bg-surface border border-outline rounded-lg p-lg shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex flex-col items-center gap-md">
-          <div className="relative w-full max-w-[280px] aspect-[8/9] rounded-lg overflow-hidden bg-primary-container border-2 border-dashed border-primary-blue flex items-center justify-center">
+        {/* Capture Mode Switcher: 3-Angle Photo | Video KYC */}
+        <div
+          role="tablist"
+          aria-label="Capture mode"
+          className="grid grid-cols-2 gap-xs bg-surface border border-outline rounded-lg p-xs shadow-[0_2px_8px_rgba(18,48,71,0.04)]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workflow === 'photo3'}
+            onClick={() => {
+              setKycRunning(false);
+              setWorkflow('photo3');
+            }}
+            className={`min-h-[44px] rounded-md font-label text-label-sm inline-flex items-center justify-center gap-xs transition-colors ${
+              workflow === 'photo3'
+                ? 'bg-primary text-on-primary'
+                : 'text-on-surface-variant hover:bg-surface-variant'
+            }`}
+          >
+            <Icon name="photo_camera" className="text-[18px]" />
+            <span>3-Angle Photo</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workflow === 'videokyc'}
+            onClick={() => setWorkflow('videokyc')}
+            className={`min-h-[44px] rounded-md font-label text-label-sm inline-flex items-center justify-center gap-xs transition-colors ${
+              workflow === 'videokyc'
+                ? 'bg-primary text-on-primary'
+                : 'text-on-surface-variant hover:bg-surface-variant'
+            }`}
+          >
+            <Icon name="videocam" className="text-[18px]" />
+            <span>Video KYC</span>
+          </button>
+        </div>
+
+        {/* Viewfinder Card with Front/Back Camera Switch */}
+        <article className="bg-surface border border-outline rounded-lg p-md shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex flex-col items-center gap-md">
+          <div className="relative w-full max-w-[300px] aspect-[8/9] rounded-xl overflow-hidden bg-primary-container border border-outline flex items-center justify-center">
             <video
               ref={videoRef}
               muted
               playsInline
               className={`w-full h-full object-cover ${
-                cameraMode === 'camera' ? 'block' : 'hidden'
-              }`}
+                facing === 'user' ? '-scale-x-100' : ''
+              } ${cameraMode === 'camera' ? 'block' : 'hidden'}`}
             />
             <canvas
               ref={previewCanvasRef}
@@ -290,19 +375,50 @@ export const FaceScanScreen: React.FC = () => {
                 cameraMode === 'synthetic' ? 'block' : 'hidden'
               }`}
             />
-            {cameraMode === 'loading' && (
-              <span className="font-label text-label-sm text-primary">
-                Initializing camera…
+
+            {/* Face Alignment Guide Ring */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-6 rounded-[999px] border-2 border-dashed ${
+                kycRunning ? 'border-success animate-pulse' : 'border-primary-blue/70'
+              }`}
+            />
+
+            {/* Top Viewfinder Controls: Prompt + Front/Back Switch */}
+            <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-xs">
+              <span className="px-sm py-1 rounded-full bg-[#123047]/85 text-white font-caption text-[11px] truncate">
+                {allCaptured
+                  ? '3/3 poses extracted ✓'
+                  : kycRunning
+                  ? ANGLES[Math.min(2, kycStep)].prompt
+                  : currentAngle.prompt}
               </span>
-            )}
-            <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-xs">
-              <span className="px-sm py-0.5 rounded-full bg-[#123047]/80 text-white font-caption text-[11px]">
-                {allCaptured ? 'All 3 angles captured' : currentAngle.prompt}
-              </span>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setFacing((prev) => (prev === 'user' ? 'environment' : 'user'))
+                }
+                aria-label={`Switch camera (currently ${
+                  facing === 'user' ? 'Front' : 'Back'
+                })`}
+                className="min-h-[36px] px-sm rounded-full bg-surface/95 border border-outline text-on-surface font-label text-[11px] inline-flex items-center gap-1 shadow-sm hover:bg-primary-container shrink-0"
+              >
+                <Icon name="flip_camera_android" className="text-[16px] text-primary" />
+                <span>{facing === 'user' ? 'Front' : 'Back'}</span>
+              </button>
             </div>
+
+            {cameraMode === 'loading' && (
+              <div className="absolute inset-0 bg-surface/80 flex items-center justify-center">
+                <span className="font-label text-label-sm text-primary">
+                  Switching to {facing === 'user' ? 'Front' : 'Back'} camera…
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* 3-Angle PNG Slots */}
+          {/* 3-Angle PNG Extraction Slots */}
           <div className="w-full grid grid-cols-3 gap-sm">
             {ANGLES.map((item, idx) => {
               const captured = frames[item.angle];
@@ -341,7 +457,7 @@ export const FaceScanScreen: React.FC = () => {
 
           <div className="w-full bg-surface-variant border border-outline rounded-md px-md py-xs flex items-center justify-between gap-sm">
             <span className="font-caption text-caption text-on-surface-variant truncate">
-              Folder: {folderPath}/
+              {folderPath}/
             </span>
             <span className="font-label text-label-sm text-primary tabular-nums shrink-0">
               {capturedCount}/3 PNG
@@ -349,28 +465,44 @@ export const FaceScanScreen: React.FC = () => {
           </div>
         </article>
 
-        {/* Capture & Save Actions */}
+        {/* Actions */}
         <section className="flex flex-col gap-sm">
           {!allCaptured ? (
-            <>
+            workflow === 'videokyc' ? (
               <button
                 type="button"
-                onClick={() => captureAngle(activeAngleIdx)}
-                className="w-full min-h-[52px] px-xl bg-primary text-on-primary rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95"
+                disabled={kycRunning}
+                onClick={handleStartVideoKyc}
+                className="w-full min-h-[52px] px-xl bg-primary text-on-primary rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95 disabled:opacity-75"
               >
-                <Icon name="photo_camera" className="text-[20px]" />
-                <span>Capture {currentAngle.label} PNG</span>
+                <Icon name="videocam" className="text-[20px]" />
+                <span>
+                  {kycRunning
+                    ? `Recording Video KYC (${kycStep + 1}/3)…`
+                    : 'Start Guided Video KYC'}
+                </span>
               </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => captureAngle(activeAngleIdx)}
+                  className="w-full min-h-[52px] px-xl bg-primary text-on-primary rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95"
+                >
+                  <Icon name="photo_camera" className="text-[20px]" />
+                  <span>Capture {currentAngle.label} PNG</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={handleAutoCaptureRemaining}
-                className="w-full min-h-[48px] px-xl bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-md inline-flex items-center justify-center gap-sm hover:bg-soft-cyan"
-              >
-                <Icon name="burst_mode" className="text-[18px]" />
-                <span>Auto-capture all 3 angles</span>
-              </button>
-            </>
+                <button
+                  type="button"
+                  onClick={handleAutoCaptureRemaining}
+                  className="w-full min-h-[48px] px-xl bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-md inline-flex items-center justify-center gap-sm hover:bg-soft-cyan"
+                >
+                  <Icon name="burst_mode" className="text-[18px]" />
+                  <span>Auto-capture all 3 angles</span>
+                </button>
+              </>
+            )
           ) : (
             <button
               type="button"
