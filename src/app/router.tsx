@@ -20,6 +20,7 @@ export type RouteId =
   | 'onboarding-scan'
   | 'onboarding-complete'
   | 'students-directory'
+  | 'student-detail'
   | 'reports'
   | 'more';
 
@@ -38,7 +39,6 @@ const TAB_TO_ROUTE: Record<NavTabId, RouteId> = {
   home: 'faculty-home',
   attendance: 'attendance-list',
   students: 'students-directory',
-  reports: 'reports',
   more: 'more',
 };
 
@@ -53,6 +53,7 @@ export function getActiveTabForRoute(route: RouteId): NavTabId {
     case 'attendance-approval':
       return 'attendance';
     case 'students-directory':
+    case 'student-detail':
     case 'onboarding-entry':
     case 'academic-scope':
     case 'reg-entry':
@@ -64,7 +65,6 @@ export function getActiveTabForRoute(route: RouteId): NavTabId {
     case 'onboarding-complete':
       return 'students';
     case 'reports':
-      return 'reports';
     case 'more':
       return 'more';
     default:

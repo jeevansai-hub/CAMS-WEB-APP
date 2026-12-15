@@ -20,6 +20,7 @@ import { ConsentScreen } from '@/modules/onboarding/ConsentScreen';
 import { FaceScanScreen } from '@/modules/onboarding/FaceScanScreen';
 import { OnboardingCompleteScreen } from '@/modules/onboarding/OnboardingCompleteScreen';
 import { StudentsDirectoryScreen } from '@/modules/students/StudentsDirectoryScreen';
+import { StudentDetailScreen } from '@/modules/students/StudentDetailScreen';
 import { ReportsScreen } from '@/modules/reports/ReportsScreen';
 import { MoreScreen } from '@/modules/more/MoreScreen';
 import { NotificationsSheet } from '@/modules/shared/NotificationsSheet';
@@ -101,6 +102,13 @@ const ScreenSwitch: React.FC = () => {
       case 'students-directory':
         return (
           <StudentsDirectoryScreen
+            onOpenNotifications={() => setNotifOpen(true)}
+            onOpenProfile={() => setProfileOpen(true)}
+          />
+        );
+      case 'student-detail':
+        return (
+          <StudentDetailScreen
             onOpenNotifications={() => setNotifOpen(true)}
             onOpenProfile={() => setProfileOpen(true)}
           />

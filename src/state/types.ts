@@ -56,9 +56,38 @@ export interface AcademicScope {
   section: string;
 }
 
+export type FaceAngle = 'front' | 'left' | 'right';
+
+export interface CapturedFaceFrame {
+  angle: FaceAngle;
+  label: string;
+  fileName: string;
+  storagePath: string;
+  dataUrl: string;
+  storageUrl?: string;
+  sizeBytes: number;
+  qualityScore: number;
+  brightnessScore: number;
+  capturedAt: string;
+}
+
+export interface FaceExtractionRecord {
+  folderPath: string;
+  embeddingHash: string;
+  livenessScore: number;
+  captureMode: 'camera' | 'synthetic';
+  recordingFileName: string;
+  recordingDurationSec: number;
+  recordingMimeType: string;
+  recordingUrl?: string;
+  extractedAt: string;
+  frames: CapturedFaceFrame[];
+}
+
 export interface EcapStudentRecord {
   regNumber: string;
   name: string;
+  department?: string;
   program: string;
   batch: string;
   yearSemester: string;
@@ -67,6 +96,7 @@ export interface EcapStudentRecord {
   verifiedAt: string;
   faceOnboarded: boolean;
   onboardedBy?: string;
+  faceExtraction?: FaceExtractionRecord;
 }
 
 export interface AppNotification {

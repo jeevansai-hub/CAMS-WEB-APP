@@ -79,6 +79,9 @@ export const AcademicScopeScreen: React.FC = () => {
                 className="min-h-[44px] w-full px-md py-sm bg-surface border border-outline rounded-md font-body text-body-md text-on-surface focus:border-primary-blue focus:ring-2 focus:ring-primary-container focus:outline-none"
               >
                 <option value="CSE">Computer Science &amp; Engg. (CSE)</option>
+                <option value="ECE">Electronics &amp; Comm. Engg. (ECE)</option>
+                <option value="IT">Information Technology (IT)</option>
+                <option value="AIDS">AI &amp; Data Science (AI&amp;DS)</option>
               </select>
               <p className="font-caption text-caption text-on-surface-variant">
                 Preselected from your assigned department scope.
@@ -122,6 +125,10 @@ export const AcademicScopeScreen: React.FC = () => {
               >
                 <option value="">All authorized programs</option>
                 <option value="BTech-CSE">B.Tech — CSE</option>
+                <option value="BTech-ECE">B.Tech — ECE</option>
+                <option value="BTech-IT">B.Tech — IT</option>
+                <option value="BTech-AIDS">B.Tech — AI &amp; DS</option>
+                <option value="MTech">M.Tech — Postgraduate</option>
               </select>
             </div>
 
@@ -142,6 +149,8 @@ export const AcademicScopeScreen: React.FC = () => {
                 <option value="">All assigned semesters</option>
                 <option value="IV-VII">IV Year · Semester VII</option>
                 <option value="III-V">III Year · Semester V</option>
+                <option value="II-III">II Year · Semester III</option>
+                <option value="I-I">I Year · Semester I</option>
               </select>
             </div>
 

@@ -15,8 +15,14 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
   onOpenNotifications,
   onOpenProfile,
 }) => {
-  const { faculty, ecapDirectory, permissions, unreadCount, lookupEcapStudent } =
-    useAppState();
+  const {
+    faculty,
+    ecapDirectory,
+    permissions,
+    unreadCount,
+    lookupEcapStudent,
+    selectEcapStudent,
+  } = useAppState();
   const { navigate, switchTab, activeTab } = useRouter();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'onboarded'>('all');
@@ -50,7 +56,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
         initials={faculty.initials}
       />
 
-      <main className="flex-1 px-page-margin pt-20 pb-24 flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin pt-20 pb-28 flex flex-col gap-lg">
         <section className="flex items-center justify-between gap-sm pt-xs">
           <div className="flex flex-col gap-xs">
             <h1 className="font-headline text-headline-lg text-on-surface">
@@ -146,12 +152,17 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                 <button
                   type="button"
                   onClick={() => {
-                    lookupEcapStudent(student.regNumber);
-                    navigate('ecap-record');
+                    if (student.faceOnboarded) {
+                      selectEcapStudent(student.regNumber);
+                      navigate('student-detail');
+                    } else {
+                      lookupEcapStudent(student.regNumber);
+                      navigate('ecap-record');
+                    }
                   }}
                   className="min-h-[44px] px-xs font-label text-label-sm text-primary hover:underline"
                 >
-                  {student.faceOnboarded ? 'View ECAP' : 'Start scan'}
+                  {student.faceOnboarded ? 'View PNGs & details' : 'Start scan'}
                 </button>
               </div>
             </article>

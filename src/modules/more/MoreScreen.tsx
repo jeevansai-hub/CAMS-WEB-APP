@@ -19,6 +19,7 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
     faculty,
     permissions,
     settings,
+    auditLogs,
     firestoreConnected,
     unreadCount,
     updateSettings,
@@ -61,7 +62,7 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
         initials={faculty.initials}
       />
 
-      <main className="flex-1 px-page-margin pt-20 pb-24 flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin pt-20 pb-28 flex flex-col gap-lg">
         {/* Identity & Role Summary */}
         <button
           type="button"
@@ -86,6 +87,33 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
           </div>
           <Icon name="chevron_right" className="text-[20px] text-on-surface-variant shrink-0" />
         </button>
+
+        {/* Reports & Audit Trail (Moved into More) */}
+        <section className="flex flex-col gap-sm">
+          <h2 className="font-title text-title-lg text-on-surface">
+            Reports &amp; audit
+          </h2>
+          <button
+            type="button"
+            onClick={() => navigate('reports')}
+            className="w-full text-left bg-surface border border-outline rounded-lg p-lg shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex items-center justify-between gap-md hover:bg-primary-container/40 transition-colors"
+          >
+            <div className="flex items-center gap-md min-w-0">
+              <span className="w-10 h-10 rounded-full bg-primary-container text-primary inline-flex items-center justify-center shrink-0">
+                <Icon name="bar_chart" className="text-[20px]" />
+              </span>
+              <div className="flex flex-col min-w-0">
+                <span className="font-label text-label-lg text-on-surface">
+                  Attendance reports &amp; audit log
+                </span>
+                <span className="font-caption text-caption text-on-surface-variant">
+                  CSV export · {auditLogs.length} immutable audit records
+                </span>
+              </div>
+            </div>
+            <Icon name="chevron_right" className="text-[20px] text-on-surface-variant shrink-0" />
+          </button>
+        </section>
 
         {/* Operational Settings */}
         <section className="flex flex-col gap-sm">

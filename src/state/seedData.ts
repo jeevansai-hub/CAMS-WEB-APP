@@ -1,3 +1,4 @@
+import { buildSampleExtraction } from '@/services/faceCaptureUtils';
 import type {
   AcademicScope,
   AppNotification,
@@ -205,6 +206,7 @@ export const INITIAL_ECAP_DIRECTORY: EcapStudentRecord[] = [
   {
     regNumber: '22L31A0514',
     name: 'Karthikeya Varma',
+    department: 'CSE',
     program: 'B.Tech — CSE',
     batch: '2022–2026',
     yearSemester: 'IV Year · Semester VII',
@@ -216,6 +218,7 @@ export const INITIAL_ECAP_DIRECTORY: EcapStudentRecord[] = [
   {
     regNumber: '22L31A0542',
     name: 'Ananya Reddy',
+    department: 'CSE',
     program: 'B.Tech — CSE',
     batch: '2022–2026',
     yearSemester: 'IV Year · Semester VII',
@@ -227,6 +230,7 @@ export const INITIAL_ECAP_DIRECTORY: EcapStudentRecord[] = [
   {
     regNumber: '22L31A0519',
     name: 'Suhasini Devi P.',
+    department: 'CSE',
     program: 'B.Tech — CSE',
     batch: '2022–2026',
     yearSemester: 'IV Year · Semester VII',
@@ -236,8 +240,21 @@ export const INITIAL_ECAP_DIRECTORY: EcapStudentRecord[] = [
     faceOnboarded: false,
   },
   {
+    regNumber: '23L31A0409',
+    name: 'Harsha Vardhan K.',
+    department: 'ECE',
+    program: 'B.Tech — ECE',
+    batch: '2023–2027',
+    yearSemester: 'III Year · Semester V',
+    section: 'ECE-A',
+    enrollmentStatus: 'Active',
+    verifiedAt: '14 Dec 2026, 09:42 AM',
+    faceOnboarded: false,
+  },
+  {
     regNumber: '22L31A0501',
     name: 'Aarav Sharma',
+    department: 'CSE',
     program: 'B.Tech — CSE',
     batch: '2022–2026',
     yearSemester: 'IV Year · Semester VII',
@@ -246,10 +263,12 @@ export const INITIAL_ECAP_DIRECTORY: EcapStudentRecord[] = [
     verifiedAt: '14 Dec 2026, 08:15 AM',
     faceOnboarded: true,
     onboardedBy: 'Dr. R. Srinivas',
+    faceExtraction: buildSampleExtraction('CSE', '2022-2026', '22L31A0501', 'Aarav Sharma'),
   },
   {
     regNumber: '22L31A0503',
     name: 'Rohan Kulkarni',
+    department: 'CSE',
     program: 'B.Tech — CSE',
     batch: '2022–2026',
     yearSemester: 'IV Year · Semester VII',
@@ -258,6 +277,7 @@ export const INITIAL_ECAP_DIRECTORY: EcapStudentRecord[] = [
     verifiedAt: '14 Dec 2026, 08:10 AM',
     faceOnboarded: true,
     onboardedBy: 'Dr. R. Srinivas',
+    faceExtraction: buildSampleExtraction('CSE', '2022-2026', '22L31A0503', 'Rohan Kulkarni'),
   },
 ];
 

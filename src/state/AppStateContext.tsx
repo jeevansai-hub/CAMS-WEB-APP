@@ -16,6 +16,7 @@ import type {
   AuditLogEntry,
   ClassSession,
   EcapStudentRecord,
+  FaceExtractionRecord,
   FacultyProfile,
   RolePermissions,
   StudentAttendanceStatus,
@@ -70,7 +71,8 @@ interface AppStateContextValue extends AppState {
   approveSession: (sessionId: string) => void;
   setOnboardingScope: (scope: AcademicScope) => void;
   lookupEcapStudent: (regNumber: string) => EcapStudentRecord;
-  completeStudentOnboarding: (regNumber: string) => void;
+  selectEcapStudent: (regNumber: string) => void;
+  completeStudentOnboarding: (regNumber: string, extraction?: FaceExtractionRecord) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   updateSettings: (partial: Partial<AppSettings>) => void;
@@ -464,16 +466,26 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const lookupEcapStudent = (regNumber: string): EcapStudentRecord => {
     const normalized = regNumber.trim().toUpperCase();
     const existing = state.ecapDirectory.find((r) => r.regNumber === normalized);
+    const dept = state.onboardingScope.department || 'CSE';
+    const progMap: Record<string, string> = {
+      CSE: 'B.Tech — CSE',
+      ECE: 'B.Tech — ECE',
+      IT: 'B.Tech — IT',
+      AIDS: 'B.Tech — AI & DS',
+    };
     const record: EcapStudentRecord = existing ?? {
       regNumber: normalized,
       name: 'Sriya Lakshmi V.',
-      program: 'B.Tech — CSE',
+      department: dept,
+      program: progMap[dept] ?? `B.Tech — ${dept}`,
       batch: state.onboardingScope.batch.replace('-', '–'),
       yearSemester:
         state.onboardingScope.semester === 'III-V'
           ? 'III Year · Semester V'
+          : state.onboardingScope.semester === 'II-III'
+          ? 'II Year · Semester III'
           : 'IV Year · Semester VII',
-      section: state.onboardingScope.section || 'CSE-A',
+      section: state.onboardingScope.section || `${dept}-A`,
       enrollmentStatus: 'Active',
       verifiedAt: '14 Dec 2026, 09:45 AM',
       faceOnboarded: false,
@@ -497,7 +509,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return record;
   };
 
-  const completeStudentOnboarding = (regNumber: string) => {
+  const selectEcapStudent = (regNumber: string) => {
+    const found = state.ecapDirectory.find((r) => r.regNumber === regNumber);
+    if (found) {
+      setState((prev) => ({ ...prev, selectedEcapStudent: found }));
+    }
+  };
+
+  const completeStudentOnboarding = (
+    regNumber: string,
+    extraction?: FaceExtractionRecord
+  ) => {
     if (!permissions.canOnboardStudent) return;
     const normalized = regNumber.trim().toUpperCase();
     let updatedStudent: EcapStudentRecord | undefined;
@@ -506,7 +528,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev,
       ecapDirectory: prev.ecapDirectory.map((st) => {
         if (st.regNumber !== normalized) return st;
-        updatedStudent = { ...st, faceOnboarded: true, onboardedBy: prev.faculty.name };
+        updatedStudent = {
+          ...st,
+          faceOnboarded: true,
+          onboardedBy: prev.faculty.name,
+          faceExtraction: extraction ?? st.faceExtraction,
+        };
         return updatedStudent;
       }),
       selectedEcapStudent:
@@ -515,6 +542,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               ...prev.selectedEcapStudent,
               faceOnboarded: true,
               onboardedBy: prev.faculty.name,
+              faceExtraction: extraction ?? prev.selectedEcapStudent.faceExtraction,
             }
           : prev.selectedEcapStudent,
     }));
@@ -526,11 +554,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'STUDENT_ONBOARDED',
         'student',
         normalized,
-        `Completed consent & guided face onboarding for ${updatedStudent.name} (${normalized}).`
+        `Completed 3-angle PNG face extraction & onboarding for ${updatedStudent.name} (${normalized}).`
       );
       pushNotification(
         `Student ${updatedStudent.regNumber} onboarded`,
-        `${updatedStudent.name} is now verified for classroom attendance.`,
+        `3 PNG poses extracted and saved for ${updatedStudent.name}.`,
         'onboarding-entry'
       );
     }
@@ -618,6 +646,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         approveSession,
         setOnboardingScope,
         lookupEcapStudent,
+        selectEcapStudent,
         completeStudentOnboarding,
         markNotificationRead,
         markAllNotificationsRead,
