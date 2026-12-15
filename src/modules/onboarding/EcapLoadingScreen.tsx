@@ -26,7 +26,7 @@ export const EcapLoadingScreen: React.FC = () => {
         onOpenHelp={() => navigate('onboarding-entry')}
       />
 
-      <main className="flex-1 px-page-margin pt-lg pb-2xl flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin pt-20 pb-12 flex flex-col gap-lg">
         <Stepper currentStep={2} />
 
         {/* Lookup Loading Card */}

@@ -79,7 +79,7 @@ export const ProcessingScreen: React.FC<ProcessingScreenProps> = ({
         initials={faculty.initials}
       />
 
-      <main className="flex-1 px-page-margin pt-lg pb-xl flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin pt-20 pb-24 flex flex-col gap-lg">
         {/* Class Context Header */}
         <section aria-label="Session context" className="flex items-start justify-between gap-sm pt-xs">
           <div className="flex flex-col gap-xs min-w-0">

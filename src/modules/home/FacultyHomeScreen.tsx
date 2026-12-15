@@ -37,7 +37,7 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
         initials={faculty.initials}
       />
 
-      <main className="flex-1 px-page-margin pt-lg pb-xl flex flex-col gap-section">
+      <main className="flex-1 px-page-margin pt-20 pb-24 flex flex-col gap-section">
         {/* Greeting & Context */}
         <section aria-label="Daily greeting" className="flex flex-col gap-sm pt-xs">
           <div className="flex flex-col gap-xs">

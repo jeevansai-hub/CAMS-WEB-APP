@@ -40,7 +40,7 @@ export const ApprovalScreen: React.FC<ApprovalScreenProps> = ({
         initials={faculty.initials}
       />
 
-      <main className="flex-1 px-page-margin pt-lg pb-xl flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin pt-20 pb-24 flex flex-col gap-lg">
         {/* Session Summary Card */}
         <section aria-label="Session summary" className="pt-xs">
           <article className="bg-surface border border-outline rounded-lg p-lg shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex flex-col gap-md">

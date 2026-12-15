@@ -25,7 +25,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
   initials = 'RS',
 }) => {
   return (
-    <header className="sticky top-0 z-30 w-full bg-surface border-b border-outline px-page-margin h-16 flex items-center justify-between gap-sm shrink-0">
+    <header className="fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-surface border-b border-outline px-page-margin h-16 flex items-center justify-between gap-sm shrink-0">
       <div className="flex items-center gap-xs min-w-0">
         {mode === 'root' ? (
           <>

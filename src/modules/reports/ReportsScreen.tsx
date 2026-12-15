@@ -78,7 +78,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         initials={faculty.initials}
       />
 
-      <main className="flex-1 px-page-margin pt-lg pb-xl flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin pt-20 pb-24 flex flex-col gap-lg">
         <section className="flex items-start justify-between gap-sm pt-xs">
           <div className="flex flex-col gap-xs">
             <h1 className="font-headline text-headline-lg text-on-surface">
