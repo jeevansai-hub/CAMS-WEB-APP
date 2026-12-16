@@ -119,3 +119,18 @@
 .splash-progress-fill {
   animation: splashProgressFill 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+@keyframes screenSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.screen-transition {
+  animation: screenSlideIn 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}

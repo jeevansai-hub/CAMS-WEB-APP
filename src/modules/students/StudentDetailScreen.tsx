@@ -250,7 +250,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
         {permissions.canOnboardStudent && (
           <button
             type="button"
-            onClick={() => navigate('onboarding-consent')}
+            onClick={() => navigate('onboarding-scan')}
             className="w-full min-h-[52px] px-xl bg-primary text-on-primary rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95"
           >
             <Icon name="photo_camera" className="text-[20px]" />

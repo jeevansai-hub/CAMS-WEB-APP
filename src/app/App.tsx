@@ -132,7 +132,9 @@ const ScreenSwitch: React.FC = () => {
 
   return (
     <MobileShell bgClass={isWhiteBg ? 'bg-surface' : 'bg-surface-variant'}>
-      {renderScreen()}
+      <div key={route} className="screen-transition flex-1 flex flex-col">
+        {renderScreen()}
+      </div>
       <NotificationsSheet open={notifOpen} onClose={() => setNotifOpen(false)} />
       <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} />
     </MobileShell>

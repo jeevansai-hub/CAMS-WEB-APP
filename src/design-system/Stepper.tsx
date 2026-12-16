@@ -2,31 +2,30 @@ import React from 'react';
 import { Icon } from './Icon';
 
 interface StepperProps {
-  currentStep: 1 | 2 | 3 | 4 | 5;
+  currentStep: 1 | 2 | 3 | 4;
 }
 
 const STEPS = [
   { step: 1, label: 'Scope' },
   { step: 2, label: 'Student' },
-  { step: 3, label: 'Consent' },
-  { step: 4, label: 'Scan' },
-  { step: 5, label: 'Finish' },
+  { step: 3, label: 'Scan' },
+  { step: 4, label: 'Finish' },
 ] as const;
 
 export const Stepper: React.FC<StepperProps> = ({ currentStep }) => {
   return (
     <nav
       aria-label="Onboarding progress"
-      className="bg-surface border border-outline rounded-lg px-sm py-sm"
+      className="bg-surface border border-outline rounded-lg px-md py-sm"
     >
-      <ol className="flex items-center justify-between gap-1">
+      <ol className="flex items-center justify-between gap-2">
         {STEPS.map((item) => {
           const isCompleted = item.step < currentStep;
           const isCurrent = item.step === currentStep;
           return (
             <li
               key={item.step}
-              className="flex items-center gap-1 shrink-0"
+              className="flex items-center gap-1.5 shrink-0"
             >
               {isCompleted ? (
                 <span className="w-5 h-5 rounded-full bg-success-container text-success inline-flex items-center justify-center shrink-0">
@@ -42,7 +41,7 @@ export const Stepper: React.FC<StepperProps> = ({ currentStep }) => {
                 </span>
               )}
               <span
-                className={`text-[11px] sm:text-[12px] leading-tight truncate ${
+                className={`text-[12px] leading-tight ${
                   isCurrent
                     ? 'font-semibold text-primary'
                     : isCompleted

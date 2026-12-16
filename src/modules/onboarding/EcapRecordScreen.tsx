@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { TopAppBar } from '@/design-system/TopAppBar';
 import { Stepper } from '@/design-system/Stepper';
 import { Badge } from '@/design-system/Badge';
@@ -9,6 +9,7 @@ import { useRouter } from '@/app/router';
 export const EcapRecordScreen: React.FC = () => {
   const { selectedEcapStudent } = useAppState();
   const { navigate, goBack } = useRouter();
+  const [consentGiven, setConsentGiven] = useState(true);
 
   const student = selectedEcapStudent;
   if (!student) return null;
@@ -42,7 +43,7 @@ export const EcapRecordScreen: React.FC = () => {
             <header className="flex items-start justify-between gap-sm pb-md border-b border-outline">
               <div className="flex flex-col gap-xs min-w-0">
                 <h2 className="font-title text-title-lg text-on-surface">{student.name}</h2>
-                <span className="font-label text-label-md text-primary tabular-nums">
+                <span className="font-mono text-label-md text-primary tabular-nums">
                   {student.regNumber}
                 </span>
               </div>
@@ -96,7 +97,7 @@ export const EcapRecordScreen: React.FC = () => {
                 <dt className="font-label text-label-sm text-on-surface-variant shrink-0">
                   Verification timestamp
                 </dt>
-                <dd className="font-caption text-caption text-on-surface text-right tabular-nums">
+                <dd className="font-mono text-caption text-on-surface text-right tabular-nums">
                   {student.verifiedAt}
                 </dd>
               </div>
@@ -114,21 +115,39 @@ export const EcapRecordScreen: React.FC = () => {
           </article>
         </section>
 
-        {/* Actions */}
-        <section aria-label="Student record actions" className="flex flex-col gap-sm pt-xs">
+        {/* Inline Consent Confirmation */}
+        <label
+          htmlFor="ecap-consent"
+          className="bg-surface border border-outline rounded-lg px-lg py-md flex items-center gap-md cursor-pointer min-h-[48px]"
+        >
+          <input
+            id="ecap-consent"
+            type="checkbox"
+            checked={consentGiven}
+            onChange={(e) => setConsentGiven(e.target.checked)}
+            className="w-5 h-5 rounded-sm border-muted-blue text-primary focus:ring-primary-blue shrink-0"
+          />
+          <span className="font-body text-body-sm text-on-surface">
+            Identity verified &amp; student consents to face scan.
+          </span>
+        </label>
+
+        {/* Direct Action to Camera Scan */}
+        <section aria-label="Student record actions" className="flex flex-col gap-sm">
           <button
             type="button"
-            onClick={() => navigate('identity-confirm')}
-            className="w-full min-h-[52px] px-xl py-md bg-primary text-on-primary rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm transition-colors duration-state-change hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue focus-visible:ring-offset-2"
+            disabled={!consentGiven}
+            onClick={() => navigate('onboarding-scan')}
+            className="w-full min-h-[52px] px-xl py-md bg-primary text-on-primary rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm transition-colors duration-state-change hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Icon name="check_circle" className="text-[20px]" />
-            <span>This is the correct student</span>
+            <Icon name="photo_camera" className="text-[20px]" />
+            <span>This is the correct student · Open camera</span>
           </button>
 
           <button
             type="button"
             onClick={() => navigate('reg-entry')}
-            className="w-full min-h-[48px] px-xl py-md bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm transition-colors duration-state-change hover:bg-soft-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue focus-visible:ring-offset-2"
+            className="w-full min-h-[48px] px-xl py-md bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-md inline-flex items-center justify-center gap-sm transition-colors duration-state-change hover:bg-soft-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue focus-visible:ring-offset-2"
           >
             <Icon name="search" className="text-[20px]" />
             <span>Use another registration number</span>

@@ -463,13 +463,13 @@ export const FaceScanScreen: React.FC = () => {
       <TopAppBar
         title="Face capture & Video KYC"
         mode="onboarding"
-        onBack={() => goBack('onboarding-consent')}
-        backLabel="Back to Consent"
+        onBack={() => goBack('ecap-record')}
+        backLabel="Back to ECAP record"
         onOpenHelp={() => navigate('onboarding-entry')}
       />
 
       <main className="flex-1 px-page-margin pt-20 pb-12 flex flex-col gap-md">
-        <Stepper currentStep={4} />
+        <Stepper currentStep={3} />
 
         {/* Student Context & Live Single-Face Status */}
         <section className="flex items-center justify-between gap-sm">
@@ -840,7 +840,7 @@ export const FaceScanScreen: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => goBack('onboarding-consent')}
+            onClick={() => goBack('ecap-record')}
             className="w-full min-h-[44px] px-xl bg-surface border border-outline text-on-surface rounded-lg font-label text-label-md inline-flex items-center justify-center gap-xs"
           >
             <Icon name="close" className="text-[18px]" />

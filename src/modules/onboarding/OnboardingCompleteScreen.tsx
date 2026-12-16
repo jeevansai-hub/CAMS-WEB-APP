@@ -25,7 +25,7 @@ export const OnboardingCompleteScreen: React.FC = () => {
       />
 
       <main className="flex-1 px-page-margin pt-20 pb-12 flex flex-col gap-lg">
-        <Stepper currentStep={5} />
+        <Stepper currentStep={4} />
 
         <article className="bg-surface border border-outline rounded-lg p-xl shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex flex-col items-center text-center gap-md">
           <span className="w-16 h-16 rounded-full bg-success-container text-success inline-flex items-center justify-center">
