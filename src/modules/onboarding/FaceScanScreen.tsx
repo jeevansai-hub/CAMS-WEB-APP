@@ -11,6 +11,10 @@ import {
   drawSyntheticFacePose,
 } from '@/services/faceCaptureUtils';
 import {
+  detectFacePoseFromCanvas,
+  type PoseDetectionResult,
+} from '@/services/facePoseDetector';
+import {
   uploadFaceFrameToStorage,
   uploadRecordingToStorage,
 } from '@/services/storageService';
@@ -19,10 +23,16 @@ import type { CapturedFaceFrame, FaceAngle, FaceExtractionRecord } from '@/state
 type CaptureWorkflow = 'photo3' | 'videokyc';
 type CameraFacing = 'user' | 'environment';
 
-const ANGLES: Array<{ angle: FaceAngle; label: string; prompt: string }> = [
-  { angle: 'front', label: 'Front Pose', prompt: '1/3 · Look straight at the camera' },
-  { angle: 'left', label: 'Left Profile', prompt: '2/3 · Turn head slightly left' },
-  { angle: 'right', label: 'Right Profile', prompt: '3/3 · Turn head slightly right' },
+const ANGLES: Array<{ angle: FaceAngle; label: string; shortLabel: string }> = [
+  { angle: 'left', label: 'Left Profile', shortLabel: 'Left' },
+  { angle: 'front', label: 'Front Pose', shortLabel: 'Front' },
+  { angle: 'right', label: 'Right Profile', shortLabel: 'Right' },
+];
+
+const CAPTURE_ORDER: Array<{ angle: FaceAngle; label: string }> = [
+  { angle: 'front', label: 'Front Pose' },
+  { angle: 'left', label: 'Left Profile' },
+  { angle: 'right', label: 'Right Profile' },
 ];
 
 export const FaceScanScreen: React.FC = () => {
@@ -31,6 +41,7 @@ export const FaceScanScreen: React.FC = () => {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const analysisCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
@@ -43,13 +54,29 @@ export const FaceScanScreen: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
 
+  // Real-time face placement & angle detection state
+  const [poseState, setPoseState] = useState<PoseDetectionResult>({
+    faceDetected: false,
+    detectedAngle: 'none',
+    isCentered: false,
+    isAligned: false,
+    yawOffset: 0,
+    guidanceText: 'Place your face inside the oval guide',
+    directionIcon: 'center_focus_strong',
+    confidence: 0,
+  });
+
   // Video KYC guided recording state
   const [kycRunning, setKycRunning] = useState(false);
   const [kycStep, setKycStep] = useState(0);
 
   const student = selectedEcapStudent;
-  const currentAngle = ANGLES[activeAngleIdx];
-  const capturedCount = ANGLES.filter((a) => Boolean(frames[a.angle])).length;
+  const currentTarget = CAPTURE_ORDER[activeAngleIdx];
+  const targetAngle: FaceAngle = kycRunning
+    ? CAPTURE_ORDER[Math.min(2, kycStep)].angle
+    : currentTarget.angle;
+
+  const capturedCount = CAPTURE_ORDER.filter((a) => Boolean(frames[a.angle])).length;
   const allCaptured = capturedCount === 3;
 
   const stopActiveStream = useCallback(() => {
@@ -128,14 +155,54 @@ export const FaceScanScreen: React.FC = () => {
   // Draw synthetic studio preview when in synthetic mode
   useEffect(() => {
     if (cameraMode !== 'synthetic' || !previewCanvasRef.current || !student) return;
-    const angleForPreview = kycRunning ? ANGLES[kycStep].angle : currentAngle.angle;
     drawSyntheticFacePose(
       previewCanvasRef.current,
-      angleForPreview,
+      targetAngle,
       student.name,
       student.regNumber
     );
-  }, [cameraMode, activeAngleIdx, currentAngle.angle, kycRunning, kycStep, student]);
+  }, [cameraMode, targetAngle, student]);
+
+  // Real-time face placement & head-angle detection loop (~220ms)
+  useEffect(() => {
+    if (cameraMode === 'loading' || allCaptured) return;
+    let cancelled = false;
+
+    const runDetection = async () => {
+      if (cancelled) return;
+      if (!analysisCanvasRef.current) {
+        analysisCanvasRef.current = document.createElement('canvas');
+        analysisCanvasRef.current.width = 160;
+        analysisCanvasRef.current.height = 180;
+      }
+      const ac = analysisCanvasRef.current;
+      const ctx = ac.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+
+      if (cameraMode === 'camera' && videoRef.current && videoRef.current.readyState >= 2) {
+        if (facing === 'user') {
+          ctx.translate(ac.width, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(videoRef.current, 0, 0, ac.width, ac.height);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      } else if (cameraMode === 'synthetic' && previewCanvasRef.current) {
+        ctx.drawImage(previewCanvasRef.current, 0, 0, ac.width, ac.height);
+      } else {
+        return;
+      }
+
+      const result = await detectFacePoseFromCanvas(ac, targetAngle);
+      if (!cancelled) setPoseState(result);
+    };
+
+    void runDetection();
+    const interval = window.setInterval(() => void runDetection(), 240);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [cameraMode, facing, targetAngle, allCaptured]);
 
   const dept = student?.department || 'CSE';
   const folderPath = student
@@ -145,7 +212,7 @@ export const FaceScanScreen: React.FC = () => {
   const captureAngle = useCallback(
     (angleIdx: number) => {
       if (!student) return;
-      const target = ANGLES[angleIdx];
+      const target = CAPTURE_ORDER[angleIdx];
       const canvas = document.createElement('canvas');
       canvas.width = 320;
       canvas.height = 360;
@@ -186,7 +253,7 @@ export const FaceScanScreen: React.FC = () => {
 
       setFrames((prev) => {
         const next = { ...prev, [target.angle]: captured };
-        const nextMissing = ANGLES.findIndex((a) => !next[a.angle]);
+        const nextMissing = CAPTURE_ORDER.findIndex((a) => !next[a.angle]);
         if (nextMissing !== -1) setActiveAngleIdx(nextMissing);
         return next;
       });
@@ -217,7 +284,7 @@ export const FaceScanScreen: React.FC = () => {
   };
 
   const handleAutoCaptureRemaining = () => {
-    ANGLES.forEach((a, idx) => {
+    CAPTURE_ORDER.forEach((a, idx) => {
       if (!frames[a.angle]) captureAngle(idx);
     });
   };
@@ -238,7 +305,7 @@ export const FaceScanScreen: React.FC = () => {
       }
     }
 
-    const orderedFrames = ANGLES.map((a) => frames[a.angle]!).filter(Boolean);
+    const orderedFrames = CAPTURE_ORDER.map((a) => frames[a.angle]!).filter(Boolean);
 
     const uploadedFrames = await Promise.all(
       orderedFrames.map(async (f) => {
@@ -280,6 +347,14 @@ export const FaceScanScreen: React.FC = () => {
     navigate('onboarding-complete', { replace: true });
   };
 
+  const guideBorderClass = allCaptured
+    ? 'border-success shadow-[0_0_0_2px_rgba(22,135,89,0.28)]'
+    : poseState.isAligned
+    ? 'border-success shadow-[0_0_0_3px_rgba(22,135,89,0.32)]'
+    : poseState.faceDetected
+    ? 'border-warning shadow-[0_0_0_2px_rgba(165,106,0,0.22)]'
+    : 'border-primary-blue/75 border-dashed';
+
   return (
     <div className="min-h-full w-full bg-surface-variant flex flex-col">
       <TopAppBar
@@ -299,16 +374,18 @@ export const FaceScanScreen: React.FC = () => {
             <h1 className="font-title text-title-lg text-on-surface truncate">
               {student.name}
             </h1>
-            <span className="font-label text-label-sm text-primary tabular-nums">
+            <span className="font-mono text-label-sm text-primary tabular-nums">
               {student.regNumber} · {student.section}
             </span>
           </div>
           <Badge
-            variant={allCaptured ? 'success' : 'status'}
+            variant={allCaptured ? 'success' : poseState.isAligned ? 'success' : 'status'}
             icon={workflow === 'videokyc' ? 'videocam' : 'photo_camera'}
           >
             {allCaptured
               ? '3/3 PNGs ready'
+              : poseState.isAligned
+              ? 'Pose aligned ✓'
               : kycRunning
               ? `KYC ${kycStep + 1}/3`
               : cameraMode === 'camera'
@@ -356,7 +433,7 @@ export const FaceScanScreen: React.FC = () => {
           </button>
         </div>
 
-        {/* Viewfinder Card with Front/Back Camera Switch */}
+        {/* Viewfinder Card with Live Head-Angle Detection & Front/Back Switch */}
         <article className="bg-surface border border-outline rounded-lg p-md shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex flex-col items-center gap-md">
           <div className="relative w-full max-w-[300px] aspect-[8/9] rounded-xl overflow-hidden bg-primary-container border border-outline flex items-center justify-center">
             <video
@@ -376,22 +453,16 @@ export const FaceScanScreen: React.FC = () => {
               }`}
             />
 
-            {/* Face Alignment Guide Ring */}
+            {/* Dynamic Color-Coded Face Alignment Guide Ring */}
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-6 rounded-[999px] border-2 border-dashed ${
-                kycRunning ? 'border-success animate-pulse' : 'border-primary-blue/70'
-              }`}
+              className={`pointer-events-none absolute inset-x-10 inset-y-8 rounded-[999px] border-2 transition-all duration-200 ${guideBorderClass}`}
             />
 
-            {/* Top Viewfinder Controls: Prompt + Front/Back Switch */}
+            {/* Top Viewfinder Controls: Target Pose + Front/Back Switch */}
             <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-xs">
-              <span className="px-sm py-1 rounded-full bg-[#123047]/85 text-white font-caption text-[11px] truncate">
-                {allCaptured
-                  ? '3/3 poses extracted ✓'
-                  : kycRunning
-                  ? ANGLES[Math.min(2, kycStep)].prompt
-                  : currentAngle.prompt}
+              <span className="px-sm py-1 rounded-full bg-[#123047]/85 text-white font-label text-[11px] truncate">
+                Target: {allCaptured ? 'Complete' : currentTarget.label}
               </span>
 
               <button
@@ -409,6 +480,25 @@ export const FaceScanScreen: React.FC = () => {
               </button>
             </div>
 
+            {/* Bottom Live Directional Guidance Pill */}
+            {!allCaptured && (
+              <div
+                aria-live="polite"
+                className={`absolute bottom-2.5 left-2.5 right-2.5 px-sm py-1.5 rounded-lg backdrop-blur-sm flex items-center justify-center gap-xs shadow-sm ${
+                  poseState.isAligned
+                    ? 'bg-success/95 text-white'
+                    : poseState.faceDetected
+                    ? 'bg-[#123047]/90 text-white'
+                    : 'bg-[#123047]/80 text-white'
+                }`}
+              >
+                <Icon name={poseState.directionIcon} className="text-[16px] shrink-0" />
+                <span className="font-label text-[12px] truncate">
+                  {poseState.guidanceText}
+                </span>
+              </div>
+            )}
+
             {cameraMode === 'loading' && (
               <div className="absolute inset-0 bg-surface/80 flex items-center justify-center">
                 <span className="font-label text-label-sm text-primary">
@@ -418,9 +508,42 @@ export const FaceScanScreen: React.FC = () => {
             )}
           </div>
 
+          {/* Live 3-Segment Head Angle Indicator (Left | Front | Right) */}
+          <div
+            aria-label="Detected head angle indicator"
+            className="w-full grid grid-cols-3 gap-xs bg-surface-variant border border-outline rounded-md p-xs"
+          >
+            {ANGLES.map((seg) => {
+              const isDetected = poseState.detectedAngle === seg.angle;
+              const isTarget = targetAngle === seg.angle && !allCaptured;
+              return (
+                <div
+                  key={seg.angle}
+                  className={`py-1 px-xs rounded-sm text-center font-caption text-[11px] flex items-center justify-center gap-1 transition-colors ${
+                    isDetected && isTarget
+                      ? 'bg-success-container text-success font-semibold border border-success/40'
+                      : isDetected
+                      ? 'bg-warning-container text-warning font-semibold'
+                      : isTarget
+                      ? 'bg-primary-container text-primary font-medium'
+                      : 'text-on-surface-variant'
+                  }`}
+                >
+                  {isTarget && (
+                    <Icon
+                      name={isDetected ? 'check_circle' : 'radio_button_checked'}
+                      className="text-[13px]"
+                    />
+                  )}
+                  <span>{seg.shortLabel}</span>
+                </div>
+              );
+            })}
+          </div>
+
           {/* 3-Angle PNG Extraction Slots */}
           <div className="w-full grid grid-cols-3 gap-sm">
-            {ANGLES.map((item, idx) => {
+            {CAPTURE_ORDER.map((item, idx) => {
               const captured = frames[item.angle];
               const isSelected = activeAngleIdx === idx && !allCaptured;
               return (
@@ -456,7 +579,7 @@ export const FaceScanScreen: React.FC = () => {
           </div>
 
           <div className="w-full bg-surface-variant border border-outline rounded-md px-md py-xs flex items-center justify-between gap-sm">
-            <span className="font-caption text-caption text-on-surface-variant truncate">
+            <span className="font-mono text-[11px] text-on-surface-variant truncate">
               {folderPath}/
             </span>
             <span className="font-label text-label-sm text-primary tabular-nums shrink-0">
@@ -487,10 +610,18 @@ export const FaceScanScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => captureAngle(activeAngleIdx)}
-                  className="w-full min-h-[52px] px-xl bg-primary text-on-primary rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95"
+                  className={`w-full min-h-[52px] px-xl rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95 transition-colors ${
+                    poseState.isAligned
+                      ? 'bg-success text-on-primary'
+                      : 'bg-primary text-on-primary'
+                  }`}
                 >
                   <Icon name="photo_camera" className="text-[20px]" />
-                  <span>Capture {currentAngle.label} PNG</span>
+                  <span>
+                    {poseState.isAligned
+                      ? `Capture Aligned ${currentTarget.label} PNG`
+                      : `Capture ${currentTarget.label} PNG`}
+                  </span>
                 </button>
 
                 <button
