@@ -294,7 +294,7 @@ export const SignInScreen: React.FC = () => {
             {modalMode === 'support' && (
               <div className="flex flex-col gap-md">
                 <p className="font-body text-body-md text-on-surface-variant">
-                  Academic Block A, Room 104 · Ext. 2410 · scams-support@vignan.edu.in
+                  Academic Block A, Room 104 · Ext. 2410 · cams-support@vignan.edu.in
                 </p>
                 <div className="border-t border-outline pt-md flex flex-col gap-sm">
                   <span className="font-label text-label-sm text-on-surface">
@@ -340,7 +340,7 @@ export const SignInScreen: React.FC = () => {
 
             {modalMode === 'accessibility' && (
               <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                Vignan SCAMS implements 44px minimum touch targets, semantic landmarks,
+                Vignan CAMS implements 44px minimum touch targets, semantic landmarks,
                 high-contrast institutional color tokens, and keyboard focus rings.
               </p>
             )}

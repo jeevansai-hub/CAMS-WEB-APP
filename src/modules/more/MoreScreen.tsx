@@ -221,7 +221,7 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
                 App version
               </span>
               <span className="font-caption text-caption text-on-surface-variant tabular-nums">
-                SCAMS v2.4 (Production)
+                CAMS v2.4 (Production)
               </span>
             </div>
           </div>

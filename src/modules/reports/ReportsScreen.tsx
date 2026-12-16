@@ -50,7 +50,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'vignan-scams-attendance-report.csv';
+    link.download = 'vignan-cams-attendance-report.csv';
     link.click();
     URL.revokeObjectURL(url);
     setExportNotice(true);
