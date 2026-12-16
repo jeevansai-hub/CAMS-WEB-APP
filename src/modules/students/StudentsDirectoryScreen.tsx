@@ -127,7 +127,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
               className="bg-surface border border-outline rounded-lg p-lg shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex items-center justify-between gap-md"
             >
               <div className="flex flex-col gap-xs min-w-0">
-                <span className="font-label text-label-sm text-primary tabular-nums">
+                <span className="font-mono text-label-sm text-primary tabular-nums">
                   {student.regNumber}
                 </span>
                 <h2 className="font-title text-title-lg text-on-surface truncate">

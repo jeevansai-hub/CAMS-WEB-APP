@@ -40,7 +40,7 @@ export const Badge: React.FC<BadgeProps> = ({
       {icon && (
         <Icon name={icon} className={`text-[15px] ${iconColorClasses[variant]}`} />
       )}
-      <span className="font-label text-label-sm">{children}</span>
+      <span className="font-label text-badge">{children}</span>
     </span>
   );
 };

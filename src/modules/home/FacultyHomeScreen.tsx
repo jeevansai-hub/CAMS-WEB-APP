@@ -81,7 +81,7 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
                 <Icon name="calendar_today" className="text-[20px] text-primary-blue shrink-0" />
               </div>
               <div className="flex flex-col gap-xs">
-                <p className="font-headline text-headline-lg text-on-surface tabular-nums">
+                <p className="font-stats text-stats text-on-surface tabular-nums">
                   {todaySessions.length + 1}
                 </p>
                 <p className="font-caption text-caption text-on-surface-variant">
@@ -102,7 +102,7 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
                 <Icon name="check_circle" className="text-[20px] text-success shrink-0" />
               </div>
               <div className="flex flex-col gap-xs">
-                <p className="font-headline text-headline-lg text-on-surface tabular-nums">
+                <p className="font-stats text-stats text-on-surface tabular-nums">
                   {completedCount + 1}
                 </p>
                 <p className="font-caption text-caption text-on-surface-variant">
@@ -131,7 +131,7 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
                 <Icon name="schedule" className="text-[20px] text-warning shrink-0" />
               </div>
               <div className="flex flex-col gap-xs">
-                <p className="font-headline text-headline-lg text-on-surface tabular-nums">
+                <p className="font-stats text-stats text-on-surface tabular-nums">
                   {needsReviewCount}
                 </p>
                 <p className="font-caption text-caption text-on-surface-variant">
@@ -152,7 +152,7 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
                 <Icon name="group" className="text-[20px] text-primary-blue shrink-0" />
               </div>
               <div className="flex flex-col gap-xs">
-                <p className="font-headline text-headline-lg text-on-surface tabular-nums">
+                <p className="font-stats text-stats text-on-surface tabular-nums">
                   186
                 </p>
                 <p className="font-caption text-caption text-on-surface-variant">

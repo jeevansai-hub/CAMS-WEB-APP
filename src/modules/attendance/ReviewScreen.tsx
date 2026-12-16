@@ -222,7 +222,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                 >
                   <div className="flex items-start justify-between gap-sm">
                     <div className="flex flex-col gap-xs min-w-0">
-                      <span className="font-label text-label-sm text-primary tabular-nums">
+                      <span className="font-mono text-label-sm text-primary tabular-nums">
                         {student.regNumber}
                       </span>
                       <h2 className="font-title text-title-lg text-on-surface">
@@ -293,7 +293,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
               >
                 <div className="flex items-center justify-between gap-md">
                   <div className="flex flex-col gap-xs min-w-0">
-                    <span className="font-label text-label-sm text-primary tabular-nums">
+                    <span className="font-mono text-label-sm text-primary tabular-nums">
                       {student.regNumber}
                     </span>
                     <h2 className="font-title text-title-lg text-on-surface">

@@ -143,7 +143,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 <span className="font-label text-label-sm text-on-surface-variant">
                   Avg attendance
                 </span>
-                <span className="font-headline text-headline-lg text-success tabular-nums">
+                <span className="font-stats text-stats text-success tabular-nums">
                   {avgRate}%
                 </span>
                 <span className="font-caption text-caption text-on-surface-variant">
@@ -154,7 +154,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 <span className="font-label text-label-sm text-on-surface-variant">
                   ECAP synced
                 </span>
-                <span className="font-headline text-headline-lg text-primary tabular-nums">
+                <span className="font-stats text-stats text-primary tabular-nums">
                   {approvedSessions.length}
                 </span>
                 <span className="font-caption text-caption text-on-surface-variant">
@@ -257,7 +257,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     <span>
                       {entry.actorName} ({entry.actorRole})
                     </span>
-                    <span className="tabular-nums">{entry.targetId}</span>
+                    <span className="font-mono tabular-nums">{entry.targetId}</span>
                   </div>
                 </article>
               ))}

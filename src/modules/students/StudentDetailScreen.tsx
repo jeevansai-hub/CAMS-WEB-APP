@@ -54,7 +54,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
               <h1 className="font-title text-title-lg text-on-surface truncate">
                 {student.name}
               </h1>
-              <span className="font-label text-label-md text-primary tabular-nums">
+              <span className="font-mono text-label-md text-primary tabular-nums">
                 {student.regNumber}
               </span>
             </div>
