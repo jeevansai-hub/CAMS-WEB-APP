@@ -11,6 +11,8 @@ interface StudentsDirectoryScreenProps {
   onOpenProfile: () => void;
 }
 
+type StudentsPageTab = 'onboard' | 'directory';
+
 export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = ({
   onOpenNotifications,
   onOpenProfile,
@@ -24,10 +26,18 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
     selectEcapStudent,
   } = useAppState();
   const { navigate, switchTab, activeTab } = useRouter();
+
+  const [pageTab, setPageTab] = useState<StudentsPageTab>('onboard');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'onboarded'>('all');
 
-  const filtered = useMemo(() => {
+  const pendingStudents = useMemo(
+    () => ecapDirectory.filter((s) => !s.faceOnboarded),
+    [ecapDirectory]
+  );
+  const onboardedCount = ecapDirectory.length - pendingStudents.length;
+
+  const filteredDirectory = useMemo(() => {
     return ecapDirectory.filter((st) => {
       if (filter === 'pending' && st.faceOnboarded) return false;
       if (filter === 'onboarded' && !st.faceOnboarded) return false;
@@ -36,14 +46,13 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
         return (
           st.name.toLowerCase().includes(q) ||
           st.regNumber.toLowerCase().includes(q) ||
-          st.section.toLowerCase().includes(q)
+          st.section.toLowerCase().includes(q) ||
+          (st.department ?? '').toLowerCase().includes(q)
         );
       }
       return true;
     });
   }, [ecapDirectory, filter, search]);
-
-  const pendingCount = ecapDirectory.filter((s) => !s.faceOnboarded).length;
 
   return (
     <div className="flex-1 min-h-[100dvh] w-full bg-surface-variant flex flex-col">
@@ -57,117 +66,354 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
       />
 
       <main className="flex-1 px-page-margin pt-20 pb-28 flex flex-col gap-lg">
-        <section className="flex items-center justify-between gap-sm pt-xs">
-          <div className="flex flex-col gap-xs">
-            <h1 className="font-headline text-headline-lg text-on-surface">
-              Student directory
-            </h1>
-            <p className="font-label text-label-sm text-on-surface-variant tabular-nums">
-              {pendingCount} pending face onboarding
-            </p>
-          </div>
-          {permissions.canOnboardStudent && (
-            <button
-              type="button"
-              onClick={() => navigate('onboarding-entry')}
-              className="min-h-[44px] px-md py-xs bg-primary text-on-primary rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:opacity-95 shrink-0"
-            >
-              <Icon name="person_add" className="text-[18px]" />
-              <span>Onboard</span>
-            </button>
-          )}
-        </section>
-
-        <section className="flex flex-col gap-sm">
-          <div className="relative flex items-center">
-            <Icon
-              name="search"
-              className="text-[20px] text-on-surface-variant absolute left-3 pointer-events-none"
-            />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search registration number or name"
-              className="min-h-[44px] w-full pl-10 pr-md py-sm bg-surface border border-outline rounded-md font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-primary-blue focus:ring-2 focus:ring-primary-container focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center gap-xs">
-            {(
-              [
-                { id: 'all', label: `All (${ecapDirectory.length})` },
-                { id: 'pending', label: `Pending (${pendingCount})` },
-                {
-                  id: 'onboarded',
-                  label: `Onboarded (${ecapDirectory.length - pendingCount})`,
-                },
-              ] as const
-            ).map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => setFilter(chip.id)}
-                className={`min-h-[36px] px-md py-xs rounded-full font-label text-label-sm transition-colors ${
-                  filter === chip.id
-                    ? 'bg-primary text-on-primary'
-                    : 'bg-surface border border-outline text-on-surface-variant hover:bg-primary-container'
+        {/* Two Separate Pages Switcher: Onboard | Directory */}
+        <div
+          role="tablist"
+          aria-label="Students sections"
+          className="grid grid-cols-2 gap-xs bg-surface border border-outline rounded-xl p-xs shadow-[0_2px_10px_rgba(18,48,71,0.05)]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={pageTab === 'onboard'}
+            onClick={() => setPageTab('onboard')}
+            className={`min-h-[44px] rounded-lg font-label text-label-md inline-flex items-center justify-center gap-xs transition-colors ${
+              pageTab === 'onboard'
+                ? 'bg-primary text-on-primary shadow-sm'
+                : 'text-on-surface-variant hover:bg-surface-variant'
+            }`}
+          >
+            <Icon name="person_add" className="text-[18px]" />
+            <span>Onboard</span>
+            {pendingStudents.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
+                  pageTab === 'onboard'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-warning-container text-warning'
                 }`}
               >
-                {chip.label}
-              </button>
-            ))}
-          </div>
-        </section>
+                {pendingStudents.length}
+              </span>
+            )}
+          </button>
 
-        <section className="flex flex-col gap-sm">
-          {filtered.map((student) => (
-            <article
-              key={student.regNumber}
-              className="bg-surface border border-outline rounded-lg p-lg shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex items-center justify-between gap-md"
+          <button
+            type="button"
+            role="tab"
+            aria-selected={pageTab === 'directory'}
+            onClick={() => setPageTab('directory')}
+            className={`min-h-[44px] rounded-lg font-label text-label-md inline-flex items-center justify-center gap-xs transition-colors ${
+              pageTab === 'directory'
+                ? 'bg-primary text-on-primary shadow-sm'
+                : 'text-on-surface-variant hover:bg-surface-variant'
+            }`}
+          >
+            <Icon name="groups" className="text-[18px]" />
+            <span>Directory</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
+                pageTab === 'directory'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-primary-container text-primary'
+              }`}
             >
-              <div className="flex flex-col gap-xs min-w-0">
-                <span className="font-mono text-label-sm text-primary tabular-nums">
-                  {student.regNumber}
-                </span>
-                <h2 className="font-title text-title-lg text-on-surface truncate">
-                  {student.name}
-                </h2>
-                <span className="font-caption text-caption text-on-surface-variant">
-                  {student.section} · {student.program}
-                </span>
+              {ecapDirectory.length}
+            </span>
+          </button>
+        </div>
+
+        {pageTab === 'onboard' ? (
+          /* PAGE 1: STUDENT ONBOARDING LANDING */
+          <div className="screen-transition flex flex-col gap-lg">
+            {/* Hero Onboarding Card */}
+            <article className="bg-surface border border-outline rounded-xl p-lg shadow-[0_6px_24px_rgba(18,48,71,0.06)] flex flex-col gap-md">
+              <div className="flex items-start justify-between gap-sm">
+                <div className="flex flex-col gap-xs">
+                  <Badge variant="status" icon="verified_user">
+                    ECAP + 3-Angle Face KYC
+                  </Badge>
+                  <h1 className="font-headline text-headline-lg text-on-surface pt-xs">
+                    Student onboarding
+                  </h1>
+                  <p className="font-body text-body-sm text-on-surface-variant text-pretty">
+                    Verify student records from ECAP and capture 3-angle PNG poses with
+                    single-face &amp; orientation validation.
+                  </p>
+                </div>
               </div>
 
-              <div className="flex flex-col items-end gap-xs shrink-0">
-                {student.faceOnboarded ? (
-                  <Badge variant="success" icon="check_circle">
-                    Onboarded
-                  </Badge>
-                ) : (
-                  <Badge variant="warning" icon="schedule">
-                    Pending scan
-                  </Badge>
-                )}
+              {/* Quick Stats Strip */}
+              <div className="grid grid-cols-3 gap-sm bg-surface-variant border border-outline rounded-lg p-md text-center">
+                <div className="flex flex-col">
+                  <span className="font-stats text-title-xl text-primary tabular-nums">
+                    {ecapDirectory.length}
+                  </span>
+                  <span className="font-caption text-caption text-on-surface-variant">
+                    Total
+                  </span>
+                </div>
+                <div className="flex flex-col border-x border-outline">
+                  <span className="font-stats text-title-xl text-success tabular-nums">
+                    {onboardedCount}
+                  </span>
+                  <span className="font-caption text-caption text-on-surface-variant">
+                    Verified
+                  </span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="font-stats text-title-xl text-warning tabular-nums">
+                    {pendingStudents.length}
+                  </span>
+                  <span className="font-caption text-caption text-on-surface-variant">
+                    Pending
+                  </span>
+                </div>
+              </div>
 
+              {permissions.canOnboardStudent ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    if (student.faceOnboarded) {
-                      selectEcapStudent(student.regNumber);
-                      navigate('student-detail');
-                    } else {
-                      lookupEcapStudent(student.regNumber);
-                      navigate('ecap-record');
-                    }
-                  }}
-                  className="min-h-[44px] px-xs font-label text-label-sm text-primary hover:underline"
+                  onClick={() => navigate('academic-scope')}
+                  className="w-full min-h-[52px] px-xl bg-primary text-on-primary rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm shadow-[0_4px_14px_rgba(0,95,204,0.2)] hover:opacity-95 transition-opacity"
                 >
-                  {student.faceOnboarded ? 'View PNGs & details' : 'Start scan'}
+                  <Icon name="person_add" className="text-[20px]" />
+                  <span>Start new onboarding</span>
+                  <Icon name="arrow_forward" className="text-[19px]" />
+                </button>
+              ) : (
+                <div className="bg-warning-container border border-outline rounded-md p-md flex items-center gap-sm">
+                  <Icon name="lock" className="text-[18px] text-warning shrink-0" />
+                  <span className="font-label text-label-sm text-on-surface">
+                    Read-only role ({faculty.role}): onboarding disabled.
+                  </span>
+                </div>
+              )}
+            </article>
+
+            {/* Compact Capability Highlights */}
+            <section className="grid grid-cols-3 gap-sm">
+              <div className="bg-surface border border-outline rounded-lg p-md flex flex-col items-center text-center gap-xs">
+                <span className="w-9 h-9 rounded-full bg-success-container text-success inline-flex items-center justify-center">
+                  <Icon name="verified_user" className="text-[18px]" />
+                </span>
+                <span className="font-label text-[12px] text-on-surface">ECAP Sync</span>
+              </div>
+              <div className="bg-surface border border-outline rounded-lg p-md flex flex-col items-center text-center gap-xs">
+                <span className="w-9 h-9 rounded-full bg-primary-container text-primary inline-flex items-center justify-center">
+                  <Icon name="360" className="text-[18px]" />
+                </span>
+                <span className="font-label text-[12px] text-on-surface">3-Angle PNG</span>
+              </div>
+              <div className="bg-surface border border-outline rounded-lg p-md flex flex-col items-center text-center gap-xs">
+                <span className="w-9 h-9 rounded-full bg-primary-container text-primary-blue inline-flex items-center justify-center">
+                  <Icon name="face_retouching_natural" className="text-[18px]" />
+                </span>
+                <span className="font-label text-[12px] text-on-surface">1-Face Guard</span>
+              </div>
+            </section>
+
+            {/* Pending Onboarding Queue */}
+            <section className="flex flex-col gap-sm">
+              <div className="flex items-center justify-between">
+                <h2 className="font-title text-title-lg text-on-surface">
+                  Pending face onboarding
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setPageTab('directory')}
+                  className="font-label text-label-sm text-primary hover:underline"
+                >
+                  Open directory
                 </button>
               </div>
-            </article>
-          ))}
-        </section>
+
+              {pendingStudents.length === 0 ? (
+                <div className="bg-surface border border-outline rounded-lg p-xl text-center flex flex-col items-center gap-xs">
+                  <Icon name="check_circle" className="text-[28px] text-success" />
+                  <span className="font-title text-title-lg text-on-surface">
+                    All students onboarded
+                  </span>
+                  <span className="font-body text-body-sm text-on-surface-variant">
+                    Every student in your assigned scope is verified.
+                  </span>
+                </div>
+              ) : (
+                pendingStudents.map((student) => (
+                  <article
+                    key={student.regNumber}
+                    className="bg-surface border border-outline rounded-lg p-lg shadow-[0_2px_10px_rgba(18,48,71,0.05)] flex items-center justify-between gap-md"
+                  >
+                    <div className="flex flex-col gap-xs min-w-0">
+                      <span className="font-mono text-label-sm text-primary tabular-nums">
+                        {student.regNumber}
+                      </span>
+                      <h3 className="font-title text-title-lg text-on-surface truncate">
+                        {student.name}
+                      </h3>
+                      <span className="font-caption text-caption text-on-surface-variant">
+                        {student.section} · {student.program}
+                      </span>
+                    </div>
+
+                    {permissions.canOnboardStudent && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          lookupEcapStudent(student.regNumber);
+                          navigate('ecap-record');
+                        }}
+                        className="min-h-[44px] px-md bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:bg-soft-cyan shrink-0"
+                      >
+                        <Icon name="photo_camera" className="text-[17px] text-primary" />
+                        <span>Scan</span>
+                      </button>
+                    )}
+                  </article>
+                ))
+              )}
+            </section>
+          </div>
+        ) : (
+          /* PAGE 2: STUDENT DIRECTORY */
+          <div className="screen-transition flex flex-col gap-lg">
+            <section className="flex items-center justify-between gap-sm">
+              <div className="flex flex-col gap-xs">
+                <h1 className="font-headline text-headline-lg text-on-surface">
+                  Student directory
+                </h1>
+                <p className="font-body text-body-sm text-on-surface-variant tabular-nums">
+                  {onboardedCount} verified · {pendingStudents.length} pending
+                </p>
+              </div>
+              {permissions.canOnboardStudent && (
+                <button
+                  type="button"
+                  onClick={() => setPageTab('onboard')}
+                  className="min-h-[44px] px-md bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-sm inline-flex items-center gap-xs shrink-0"
+                >
+                  <Icon name="person_add" className="text-[18px]" />
+                  <span>Onboard</span>
+                </button>
+              )}
+            </section>
+
+            <section className="flex flex-col gap-sm">
+              <div className="relative flex items-center">
+                <Icon
+                  name="search"
+                  className="text-[20px] text-on-surface-variant absolute left-3 pointer-events-none"
+                />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search roll no, name, or department"
+                  className="min-h-[46px] w-full pl-10 pr-md py-sm bg-surface border border-outline rounded-lg font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-primary-blue focus:ring-2 focus:ring-primary-container focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-xs overflow-x-auto no-scrollbar">
+                {(
+                  [
+                    { id: 'all', label: `All (${ecapDirectory.length})` },
+                    { id: 'onboarded', label: `Verified (${onboardedCount})` },
+                    { id: 'pending', label: `Pending (${pendingStudents.length})` },
+                  ] as const
+                ).map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setFilter(chip.id)}
+                    className={`min-h-[38px] px-md py-xs rounded-full font-label text-label-sm whitespace-nowrap transition-colors ${
+                      filter === chip.id
+                        ? 'bg-primary text-on-primary'
+                        : 'bg-surface border border-outline text-on-surface-variant hover:bg-primary-container'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="flex flex-col gap-sm">
+              {filteredDirectory.map((student) => (
+                <article
+                  key={student.regNumber}
+                  className="bg-surface border border-outline rounded-xl p-lg shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex flex-col gap-md"
+                >
+                  <div className="flex items-start justify-between gap-md">
+                    <div className="flex flex-col gap-xs min-w-0">
+                      <span className="font-mono text-label-sm text-primary tabular-nums">
+                        {student.regNumber}
+                      </span>
+                      <h2 className="font-title text-title-lg text-on-surface truncate">
+                        {student.name}
+                      </h2>
+                      <span className="font-caption text-caption text-on-surface-variant">
+                        {student.section} · {student.program} · {student.batch}
+                      </span>
+                    </div>
+
+                    {student.faceOnboarded ? (
+                      <Badge variant="success" icon="check_circle">
+                        Onboarded
+                      </Badge>
+                    ) : (
+                      <Badge variant="warning" icon="schedule">
+                        Pending
+                      </Badge>
+                    )}
+                  </div>
+
+                  {/* Mini 3-PNG Thumbnail Strip for Onboarded Students */}
+                  {student.faceOnboarded && student.faceExtraction && (
+                    <div className="flex items-center justify-between gap-sm pt-sm border-t border-outline/70">
+                      <div className="flex items-center gap-xs">
+                        {student.faceExtraction.frames.map((frame) => (
+                          <img
+                            key={frame.angle}
+                            src={frame.storageUrl ?? frame.dataUrl}
+                            alt={frame.label}
+                            className="w-10 h-10 rounded-sm object-cover border border-outline"
+                          />
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectEcapStudent(student.regNumber);
+                          navigate('student-detail');
+                        }}
+                        className="min-h-[40px] px-md bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:bg-soft-cyan"
+                      >
+                        <Icon name="folder_open" className="text-[16px]" />
+                        <span>View PNGs</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {!student.faceOnboarded && permissions.canOnboardStudent && (
+                    <div className="flex justify-end pt-sm border-t border-outline/70">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          lookupEcapStudent(student.regNumber);
+                          navigate('ecap-record');
+                        }}
+                        className="min-h-[40px] px-md bg-primary text-on-primary rounded-lg font-label text-label-sm inline-flex items-center gap-xs"
+                      >
+                        <Icon name="photo_camera" className="text-[16px]" />
+                        <span>Start face scan</span>
+                      </button>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </section>
+          </div>
+        )}
       </main>
 
       <BottomNav activeTab={activeTab} onSelectTab={switchTab} />
