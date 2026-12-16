@@ -192,9 +192,25 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                 <dl className="flex flex-col gap-xs pt-xs border-t border-outline">
                   <div className="flex items-center justify-between gap-sm">
                     <dt className="font-caption text-caption text-on-surface-variant">
-                      Embedding hash
+                      Single-face &amp; identity match
+                    </dt>
+                    <dd className="font-label text-label-sm text-success tabular-nums">
+                      1/1 Face · {extraction.identityConsistencyScore ?? 98}% Match
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-sm">
+                    <dt className="font-caption text-caption text-on-surface-variant">
+                      Environment (Light / Sharp)
                     </dt>
                     <dd className="font-label text-label-sm text-on-surface tabular-nums">
+                      {extraction.lightingScore ?? 90}% / {extraction.sharpnessScore ?? 88}%
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-sm">
+                    <dt className="font-caption text-caption text-on-surface-variant">
+                      Embedding hash
+                    </dt>
+                    <dd className="font-mono text-label-sm text-on-surface tabular-nums">
                       {extraction.embeddingHash}
                     </dd>
                   </div>

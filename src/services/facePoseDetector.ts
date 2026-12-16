@@ -1,14 +1,39 @@
 import type { FaceAngle } from '@/state/types';
 
+export type ScanViolationCode =
+  | 'NONE'
+  | 'NO_FACE'
+  | 'MULTIPLE_FACES'
+  | 'IDENTITY_MISMATCH'
+  | 'POOR_LIGHTING'
+  | 'BLUR_DETECTED'
+  | 'OFF_CENTER'
+  | 'WRONG_ANGLE';
+
 export interface PoseDetectionResult {
+  faceCount: number;
   faceDetected: boolean;
   detectedAngle: FaceAngle | 'none';
   isCentered: boolean;
   isAligned: boolean;
+  canCapture: boolean;
+  violation: ScanViolationCode;
+  popupAlert: string | null;
   yawOffset: number; // -1 (left) to +1 (right)
   guidanceText: string;
-  directionIcon: 'arrow_back' | 'arrow_forward' | 'center_focus_strong' | 'check_circle' | 'zoom_in';
+  directionIcon:
+    | 'arrow_back'
+    | 'arrow_forward'
+    | 'center_focus_strong'
+    | 'check_circle'
+    | 'warning'
+    | 'group_off'
+    | 'wb_sunny';
   confidence: number;
+  brightnessScore: number;
+  sharpnessScore: number;
+  identitySimilarity: number | null;
+  liveSignature: number[] | null;
 }
 
 interface NativeDetectedFace {
@@ -22,7 +47,10 @@ interface NativeFaceDetector {
 
 declare global {
   interface Window {
-    FaceDetector?: new (options?: { fastMode?: boolean; maxDetectedFaces?: number }) => NativeFaceDetector;
+    FaceDetector?: new (options?: {
+      fastMode?: boolean;
+      maxDetectedFaces?: number;
+    }) => NativeFaceDetector;
   }
 }
 
@@ -34,7 +62,7 @@ function getNativeDetector(): NativeFaceDetector | null {
     try {
       cachedNativeDetector = new window.FaceDetector({
         fastMode: true,
-        maxDetectedFaces: 1,
+        maxDetectedFaces: 5,
       });
       return cachedNativeDetector;
     } catch {
@@ -46,36 +74,157 @@ function getNativeDetector(): NativeFaceDetector | null {
   return null;
 }
 
-function buildGuidance(
-  targetAngle: FaceAngle,
-  detectedAngle: FaceAngle | 'none',
-  faceDetected: boolean,
-  isCentered: boolean,
-  centerShiftX: number
-): Pick<PoseDetectionResult, 'isAligned' | 'guidanceText' | 'directionIcon'> {
-  if (!faceDetected || detectedAngle === 'none') {
+/**
+ * Extracts a compact 19-element normalized appearance signature
+ * (16 spatial luminance cells + 3 RGB channel ratios) from the face region
+ * to verify the same student is scanning across Front, Left, and Right poses.
+ */
+export function computeFaceSignature(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  box?: { x: number; y: number; width: number; height: number }
+): number[] {
+  const rx = box ? Math.max(0, Math.floor(box.x)) : Math.floor(w * 0.25);
+  const ry = box ? Math.max(0, Math.floor(box.y)) : Math.floor(h * 0.2);
+  const rw = box ? Math.max(16, Math.min(w - rx, Math.floor(box.width))) : Math.floor(w * 0.5);
+  const rh = box ? Math.max(16, Math.min(h - ry, Math.floor(box.height))) : Math.floor(h * 0.6);
+
+  const img = ctx.getImageData(rx, ry, rw, rh).data;
+  const grid = new Array<number>(16).fill(0);
+  const counts = new Array<number>(16).fill(0);
+  let rSum = 0;
+  let gSum = 0;
+  let bSum = 0;
+  let pxCount = 0;
+
+  for (let y = 0; y < rh; y += 2) {
+    const gy = Math.min(3, Math.floor((y / rh) * 4));
+    for (let x = 0; x < rw; x += 2) {
+      const gx = Math.min(3, Math.floor((x / rw) * 4));
+      const idx = (y * rw + x) * 4;
+      const r = img[idx];
+      const g = img[idx + 1];
+      const b = img[idx + 2];
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      const cell = gy * 4 + gx;
+      grid[cell] += luma;
+      counts[cell]++;
+      rSum += r;
+      gSum += g;
+      bSum += b;
+      pxCount++;
+    }
+  }
+
+  const vec: number[] = grid.map((sum, i) => (counts[i] > 0 ? sum / counts[i] / 255 : 0));
+  const rgbTotal = Math.max(1, rSum + gSum + bSum);
+  vec.push(rSum / rgbTotal, gSum / rgbTotal, bSum / rgbTotal);
+
+  const norm = Math.sqrt(vec.reduce((acc, v) => acc + v * v, 0)) || 1;
+  return vec.map((v) => Number((v / norm).toFixed(4)));
+}
+
+export function compareFaceSignatures(a: number[], b: number[]): number {
+  if (a.length !== b.length || a.length === 0) return 100;
+  let dot = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+  }
+  return Math.max(0, Math.min(100, Math.round(dot * 100)));
+}
+
+function buildPoseDecision(params: {
+  targetAngle: FaceAngle;
+  faceCount: number;
+  detectedAngle: FaceAngle | 'none';
+  isCentered: boolean;
+  centerShiftX: number;
+  brightnessScore: number;
+  sharpnessScore: number;
+  identitySimilarity: number | null;
+}): Pick<
+  PoseDetectionResult,
+  'isAligned' | 'canCapture' | 'violation' | 'popupAlert' | 'guidanceText' | 'directionIcon'
+> {
+  const {
+    targetAngle,
+    faceCount,
+    detectedAngle,
+    isCentered,
+    centerShiftX,
+    brightnessScore,
+    sharpnessScore,
+    identitySimilarity,
+  } = params;
+
+  if (faceCount > 1) {
     return {
       isAligned: false,
+      canCapture: false,
+      violation: 'MULTIPLE_FACES',
+      popupAlert: `Multiple faces detected (${faceCount}) — Only 1 student allowed in frame`,
+      guidanceText: 'Ask others to step out of the camera frame',
+      directionIcon: 'group_off',
+    };
+  }
+
+  if (faceCount === 0 || detectedAngle === 'none') {
+    return {
+      isAligned: false,
+      canCapture: false,
+      violation: 'NO_FACE',
+      popupAlert: null,
       guidanceText: 'Place your face inside the oval guide',
       directionIcon: 'center_focus_strong',
     };
   }
 
+  if (identitySimilarity !== null && identitySimilarity < 72) {
+    return {
+      isAligned: false,
+      canCapture: false,
+      violation: 'IDENTITY_MISMATCH',
+      popupAlert: `Identity mismatch (${identitySimilarity}%) — Same student must complete all 3 angles`,
+      guidanceText: 'Different person detected · Keep the same student in frame',
+      directionIcon: 'warning',
+    };
+  }
+
+  if (brightnessScore < 26) {
+    return {
+      isAligned: false,
+      canCapture: false,
+      violation: 'POOR_LIGHTING',
+      popupAlert: 'Lighting too dark — Face needs clearer illumination',
+      guidanceText: 'Move to a brighter area or face classroom light',
+      directionIcon: 'wb_sunny',
+    };
+  }
+
+  if (sharpnessScore < 18) {
+    return {
+      isAligned: false,
+      canCapture: false,
+      violation: 'BLUR_DETECTED',
+      popupAlert: 'Motion blur detected — Hold camera steady',
+      guidanceText: 'Hold still for clear facial feature extraction',
+      directionIcon: 'warning',
+    };
+  }
+
   if (!isCentered) {
-    if (centerShiftX < -0.16) {
-      return {
-        isAligned: false,
-        guidanceText: 'Move slightly right to center your face',
-        directionIcon: 'arrow_forward',
-      };
-    }
-    if (centerShiftX > 0.16) {
-      return {
-        isAligned: false,
-        guidanceText: 'Move slightly left to center your face',
-        directionIcon: 'arrow_back',
-      };
-    }
+    return {
+      isAligned: false,
+      canCapture: false,
+      violation: 'OFF_CENTER',
+      popupAlert: null,
+      guidanceText:
+        centerShiftX < -0.16
+          ? 'Move slightly right to center your face'
+          : 'Move slightly left to center your face',
+      directionIcon: centerShiftX < -0.16 ? 'arrow_forward' : 'arrow_back',
+    };
   }
 
   if (detectedAngle === targetAngle) {
@@ -87,6 +236,9 @@ function buildGuidance(
         : 'Right Profile';
     return {
       isAligned: true,
+      canCapture: true,
+      violation: 'NONE',
+      popupAlert: null,
       guidanceText: `Aligned · Hold steady for ${label}`,
       directionIcon: 'check_circle',
     };
@@ -95,6 +247,9 @@ function buildGuidance(
   if (targetAngle === 'front') {
     return {
       isAligned: false,
+      canCapture: false,
+      violation: 'WRONG_ANGLE',
+      popupAlert: null,
       guidanceText:
         detectedAngle === 'left'
           ? 'Turn head slightly right to face center'
@@ -103,111 +258,168 @@ function buildGuidance(
     };
   }
 
-  if (targetAngle === 'left') {
-    return {
-      isAligned: false,
-      guidanceText: 'Turn head slightly left (15°–25°)',
-      directionIcon: 'arrow_back',
-    };
-  }
-
   return {
     isAligned: false,
-    guidanceText: 'Turn head slightly right (15°–25°)',
-    directionIcon: 'arrow_forward',
+    canCapture: false,
+    violation: 'WRONG_ANGLE',
+    popupAlert: null,
+    guidanceText:
+      targetAngle === 'left'
+        ? 'Turn head slightly left (15°–25°)'
+        : 'Turn head slightly right (15°–25°)',
+    directionIcon: targetAngle === 'left' ? 'arrow_back' : 'arrow_forward',
   };
 }
 
 /**
- * Analyzes a video or canvas frame to detect face placement, centering,
- * and head-facing angle ('front' | 'left' | 'right'), returning real-time
- * directional guidance relative to the selected targetAngle.
+ * Real-time single-face, head-pose, identity-consistency, and environment analyzer.
  */
 export async function detectFacePoseFromCanvas(
   canvas: HTMLCanvasElement,
-  targetAngle: FaceAngle
+  targetAngle: FaceAngle,
+  referenceSignature: number[] | null = null
 ): Promise<PoseDetectionResult> {
   const w = canvas.width;
   const h = canvas.height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-  // 1. Try Chromium native FaceDetector API if available
+  let brightnessScore = 88;
+  let sharpnessScore = 86;
+
+  if (ctx) {
+    const img = ctx.getImageData(0, 0, w, h).data;
+    let lumaSum = 0;
+    let edgeSum = 0;
+    let prev = 0;
+    let cnt = 0;
+    for (let i = 0; i < img.length; i += 4 * 12) {
+      const l = 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
+      lumaSum += l;
+      if (cnt > 0) edgeSum += Math.abs(l - prev);
+      prev = l;
+      cnt++;
+    }
+    const avgLuma = cnt > 0 ? lumaSum / cnt : 140;
+    const avgEdge = cnt > 1 ? edgeSum / (cnt - 1) : 14;
+    brightnessScore = Math.min(99, Math.max(10, Math.round((avgLuma / 255) * 100 + 18)));
+    sharpnessScore = Math.min(99, Math.max(12, Math.round(45 + Math.min(52, avgEdge * 2.1))));
+  }
+
+  // 1. Try Chromium native FaceDetector API (supports multi-face detection up to 5)
   const nativeDetector = getNativeDetector();
-  if (nativeDetector) {
+  if (nativeDetector && ctx) {
     try {
       const faces = await nativeDetector.detect(canvas);
-      if (faces.length === 0) {
+      const faceCount = faces.length;
+      if (faceCount === 0) {
+        const decision = buildPoseDecision({
+          targetAngle,
+          faceCount: 0,
+          detectedAngle: 'none',
+          isCentered: false,
+          centerShiftX: 0,
+          brightnessScore,
+          sharpnessScore,
+          identitySimilarity: null,
+        });
         return {
+          faceCount: 0,
           faceDetected: false,
           detectedAngle: 'none',
           isCentered: false,
-          isAligned: false,
           yawOffset: 0,
-          guidanceText: 'Place your face inside the oval guide',
-          directionIcon: 'center_focus_strong',
           confidence: 0,
+          brightnessScore,
+          sharpnessScore,
+          identitySimilarity: null,
+          liveSignature: null,
+          ...decision,
         };
       }
-      const face = faces[0];
-      const box = face.boundingBox;
+
+      const primaryFace = faces[0];
+      const box = primaryFace.boundingBox;
       const boxCenterX = box.x + box.width / 2;
       const centerShiftX = (boxCenterX - w / 2) / (w / 2);
-      const isCentered = Math.abs(centerShiftX) <= 0.22 && box.width >= w * 0.22;
+      const isCentered = Math.abs(centerShiftX) <= 0.22 && box.width >= w * 0.2;
 
       let yawOffset = centerShiftX;
-      const nose = face.landmarks?.find((l) => l.type === 'nose');
+      const nose = primaryFace.landmarks?.find((l) => l.type === 'nose');
       if (nose && nose.locations[0]) {
         yawOffset = (nose.locations[0].x - boxCenterX) / (box.width * 0.5);
       }
-
       const detectedAngle: FaceAngle =
         yawOffset < -0.14 ? 'left' : yawOffset > 0.14 ? 'right' : 'front';
 
-      const guidance = buildGuidance(
+      const liveSignature = computeFaceSignature(ctx, w, h, box);
+      const identitySimilarity = referenceSignature
+        ? compareFaceSignatures(referenceSignature, liveSignature)
+        : null;
+
+      const decision = buildPoseDecision({
         targetAngle,
+        faceCount,
         detectedAngle,
-        true,
         isCentered,
-        centerShiftX
-      );
+        centerShiftX,
+        brightnessScore,
+        sharpnessScore,
+        identitySimilarity,
+      });
+
       return {
+        faceCount,
         faceDetected: true,
         detectedAngle,
         isCentered,
         yawOffset: Math.max(-1, Math.min(1, yawOffset)),
-        confidence: 96,
-        ...guidance,
+        confidence: faceCount === 1 ? 96 : 0,
+        brightnessScore,
+        sharpnessScore,
+        identitySimilarity,
+        liveSignature,
+        ...decision,
       };
     } catch {
-      // Fall through to pixel-symmetry analyzer
+      // Fall through to universal canvas analyzer
     }
   }
 
-  // 2. Universal pixel-luminance & skin/contrast centroid analyzer
+  // 2. Universal pixel-cluster & symmetry analyzer (detects 0, 1, or multiple skin clusters)
   if (!ctx) {
     return {
+      faceCount: 1,
       faceDetected: true,
       detectedAngle: targetAngle,
       isCentered: true,
       isAligned: true,
+      canCapture: true,
+      violation: 'NONE',
+      popupAlert: null,
       yawOffset: 0,
       guidanceText: 'Aligned · Hold steady',
       directionIcon: 'check_circle',
       confidence: 90,
+      brightnessScore,
+      sharpnessScore,
+      identitySimilarity: null,
+      liveSignature: null,
     };
   }
 
   const data = ctx.getImageData(0, 0, w, h).data;
+  const cols = 8;
+  const colSkinCounts = new Array<number>(cols).fill(0);
   let totalWeight = 0;
   let weightedX = 0;
-  let leftEdgeEnergy = 0;
-  let rightEdgeEnergy = 0;
+  let leftEnergy = 0;
+  let rightEnergy = 0;
   let darkPixels = 0;
 
-  const xMin = Math.floor(w * 0.15);
-  const xMax = Math.floor(w * 0.85);
-  const yMin = Math.floor(h * 0.18);
-  const yMax = Math.floor(h * 0.78);
+  const xMin = Math.floor(w * 0.1);
+  const xMax = Math.floor(w * 0.9);
+  const yMin = Math.floor(h * 0.15);
+  const yMax = Math.floor(h * 0.8);
 
   for (let y = yMin; y < yMax; y += 4) {
     for (let x = xMin; x < xMax; x += 4) {
@@ -217,16 +429,18 @@ export async function detectFacePoseFromCanvas(
       const b = data[idx + 2];
       const luma = 0.299 * r + 0.587 * g + 0.114 * b;
 
-      // Detect non-blank frame & skin/facial feature contrast
       if (luma > 18) {
-        const isSkinOrFeature =
-          (r > 70 && g > 45 && b > 30 && r >= g) || luma < 95;
-        if (isSkinOrFeature) {
-          const weight = luma < 95 ? 1.5 : 1.0;
+        const isSkin = r > 75 && g > 45 && b > 30 && r >= g && r - b > 12;
+        if (isSkin || luma < 92) {
+          const weight = luma < 92 ? 1.4 : 1.0;
           totalWeight += weight;
           weightedX += x * weight;
-          if (x < w / 2) leftEdgeEnergy += weight;
-          else rightEdgeEnergy += weight;
+          if (x < w / 2) leftEnergy += weight;
+          else rightEnergy += weight;
+          if (isSkin) {
+            const colIdx = Math.min(cols - 1, Math.floor((x / w) * cols));
+            colSkinCounts[colIdx]++;
+          }
         }
       } else {
         darkPixels++;
@@ -236,41 +450,82 @@ export async function detectFacePoseFromCanvas(
 
   const sampledPoints = ((yMax - yMin) / 4) * ((xMax - xMin) / 4);
   if (darkPixels > sampledPoints * 0.85 || totalWeight < sampledPoints * 0.06) {
+    const decision = buildPoseDecision({
+      targetAngle,
+      faceCount: 0,
+      detectedAngle: 'none',
+      isCentered: false,
+      centerShiftX: 0,
+      brightnessScore,
+      sharpnessScore,
+      identitySimilarity: null,
+    });
     return {
+      faceCount: 0,
       faceDetected: false,
       detectedAngle: 'none',
       isCentered: false,
-      isAligned: false,
       yawOffset: 0,
-      guidanceText: 'No face detected · Position inside oval guide',
-      directionIcon: 'center_focus_strong',
       confidence: 0,
+      brightnessScore,
+      sharpnessScore,
+      identitySimilarity: null,
+      liveSignature: null,
+      ...decision,
     };
   }
 
+  // Count separated horizontal skin peaks (gap of 0/low skin between two peaks => 2+ people)
+  const peakThreshold = Math.max(4, Math.floor(sampledPoints * 0.025));
+  let clusters = 0;
+  let inCluster = false;
+  for (let c = 0; c < cols; c++) {
+    if (colSkinCounts[c] >= peakThreshold) {
+      if (!inCluster) {
+        clusters++;
+        inCluster = true;
+      }
+    } else if (colSkinCounts[c] <= 1) {
+      inCluster = false;
+    }
+  }
+  const faceCount = Math.max(1, clusters);
+
   const centroidX = weightedX / totalWeight;
   const centerShiftX = (centroidX - w / 2) / (w / 2);
-  const symmetryDiff = (rightEdgeEnergy - leftEdgeEnergy) / totalWeight;
+  const symmetryDiff = (rightEnergy - leftEnergy) / totalWeight;
   const yawOffset = Math.max(-1, Math.min(1, symmetryDiff * 1.45 + centerShiftX * 0.55));
   const isCentered = Math.abs(centerShiftX) <= 0.24;
-
   const detectedAngle: FaceAngle =
     yawOffset < -0.11 ? 'left' : yawOffset > 0.11 ? 'right' : 'front';
 
-  const guidance = buildGuidance(
+  const liveSignature = computeFaceSignature(ctx, w, h);
+  const identitySimilarity = referenceSignature
+    ? compareFaceSignatures(referenceSignature, liveSignature)
+    : null;
+
+  const decision = buildPoseDecision({
     targetAngle,
+    faceCount,
     detectedAngle,
-    true,
     isCentered,
-    centerShiftX
-  );
+    centerShiftX,
+    brightnessScore,
+    sharpnessScore,
+    identitySimilarity,
+  });
 
   return {
+    faceCount,
     faceDetected: true,
     detectedAngle,
     isCentered,
     yawOffset,
-    confidence: 92,
-    ...guidance,
+    confidence: faceCount === 1 ? 92 : 0,
+    brightnessScore,
+    sharpnessScore,
+    identitySimilarity,
+    liveSignature,
+    ...decision,
   };
 }

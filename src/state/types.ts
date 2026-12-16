@@ -75,6 +75,11 @@ export interface FaceExtractionRecord {
   folderPath: string;
   embeddingHash: string;
   livenessScore: number;
+  singleFaceVerified?: boolean;
+  identityConsistencyScore?: number;
+  lightingScore?: number;
+  sharpnessScore?: number;
+  backendVerified?: boolean;
   captureMode: 'camera' | 'synthetic';
   recordingFileName: string;
   recordingDurationSec: number;
@@ -132,6 +137,7 @@ export type AuditActionType =
   | 'SESSION_APPROVED'
   | 'STUDENT_ECAP_LOOKUP'
   | 'STUDENT_ONBOARDED'
+  | 'FACE_SCAN_VIOLATION'
   | 'SETTINGS_UPDATED'
   | 'SYSTEM_SEEDED';
 

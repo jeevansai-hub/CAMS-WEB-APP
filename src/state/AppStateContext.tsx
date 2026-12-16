@@ -73,6 +73,7 @@ interface AppStateContextValue extends AppState {
   lookupEcapStudent: (regNumber: string) => EcapStudentRecord;
   selectEcapStudent: (regNumber: string) => void;
   completeStudentOnboarding: (regNumber: string, extraction?: FaceExtractionRecord) => void;
+  logScanViolation: (regNumber: string, code: string, detail: string) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   updateSettings: (partial: Partial<AppSettings>) => void;
@@ -564,6 +565,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const logScanViolation = (regNumber: string, code: string, detail: string) => {
+    recordAudit(
+      state.faculty,
+      'FACE_SCAN_VIOLATION',
+      'student',
+      regNumber,
+      `Blocked ${code} during onboarding scan: ${detail}`
+    );
+  };
+
   const markNotificationRead = (id: string) => {
     setState((prev) => ({
       ...prev,
@@ -648,6 +659,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lookupEcapStudent,
         selectEcapStudent,
         completeStudentOnboarding,
+        logScanViolation,
         markNotificationRead,
         markAllNotificationsRead,
         updateSettings,
