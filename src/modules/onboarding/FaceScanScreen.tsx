@@ -53,6 +53,10 @@ export const FaceScanScreen: React.FC = () => {
 
   const [workflow, setWorkflow] = useState<CaptureWorkflow>('photo3');
   const [facing, setFacing] = useState<CameraFacing>('user');
+  const [autoTake, setAutoTake] = useState(true);
+  const [holdProgress, setHoldProgress] = useState(0);
+  const [lastCapturedBanner, setLastCapturedBanner] = useState<string | null>(null);
+
   const [cameraMode, setCameraMode] = useState<'loading' | 'camera' | 'synthetic'>('loading');
   const [frames, setFrames] = useState<Partial<Record<FaceAngle, CapturedFaceFrame>>>({});
   const [activeAngleIdx, setActiveAngleIdx] = useState(0);
@@ -90,6 +94,12 @@ export const FaceScanScreen: React.FC = () => {
 
   const capturedCount = CAPTURE_ORDER.filter((a) => Boolean(frames[a.angle])).length;
   const allCaptured = capturedCount === 3;
+
+  const isHardBlocked =
+    poseState.violation === 'MULTIPLE_FACES' ||
+    poseState.violation === 'IDENTITY_MISMATCH' ||
+    poseState.violation === 'POOR_LIGHTING' ||
+    poseState.violation === 'BLUR_DETECTED';
 
   const stopActiveStream = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -212,7 +222,6 @@ export const FaceScanScreen: React.FC = () => {
       if (!cancelled) {
         setPoseState(result);
 
-        // Audit security violations (MULTIPLE_FACES / IDENTITY_MISMATCH) once per occurrence
         if (
           student &&
           (result.violation === 'MULTIPLE_FACES' ||
@@ -241,16 +250,9 @@ export const FaceScanScreen: React.FC = () => {
     ? buildStudentFolderPath(dept, student.batch, student.regNumber)
     : '';
 
-  const isHardBlocked =
-    poseState.violation === 'MULTIPLE_FACES' ||
-    poseState.violation === 'IDENTITY_MISMATCH' ||
-    poseState.violation === 'POOR_LIGHTING' ||
-    poseState.violation === 'BLUR_DETECTED';
-
   const captureAngle = useCallback(
-    (angleIdx: number) => {
+    (angleIdx: number, isAuto = false) => {
       if (!student) return;
-      // Enforce single-face & identity consistency before capturing
       if (poseState.faceCount > 1 || poseState.violation === 'IDENTITY_MISMATCH') {
         return;
       }
@@ -273,7 +275,6 @@ export const FaceScanScreen: React.FC = () => {
         drawSyntheticFacePose(canvas, target.angle, student.name, student.regNumber);
       }
 
-      // Compute & lock reference signature on 1st capture; verify similarity on subsequent poses
       const sig = computeFaceSignature(ctx, canvas.width, canvas.height);
       if (!referenceSignatureRef.current) {
         referenceSignatureRef.current = sig;
@@ -322,6 +323,11 @@ export const FaceScanScreen: React.FC = () => {
         capturedAt: nowTime,
       };
 
+      setHoldProgress(0);
+      setLastCapturedBanner(
+        `${isAuto ? 'Auto-captured' : 'Captured'} ${target.label} PNG ✓`
+      );
+
       setFrames((prev) => {
         const next = { ...prev, [target.angle]: captured };
         const nextMissing = CAPTURE_ORDER.findIndex((a) => !next[a.angle]);
@@ -340,6 +346,56 @@ export const FaceScanScreen: React.FC = () => {
     ]
   );
 
+  // Hybrid Pose-Locked Auto-Take (only triggers in live WebRTC camera mode when aligned & 1 face,
+  // or when Auto-Take is enabled & pose holds steady for ~750ms)
+  useEffect(() => {
+    if (
+      !autoTake ||
+      workflow !== 'photo3' ||
+      cameraMode !== 'camera' ||
+      allCaptured ||
+      isHardBlocked ||
+      !poseState.isAligned ||
+      poseState.faceCount !== 1 ||
+      frames[currentTarget.angle]
+    ) {
+      setHoldProgress(0);
+      return;
+    }
+
+    const stepTimer = window.setInterval(() => {
+      setHoldProgress((prev) => {
+        if (prev >= 100) return 100;
+        return Math.min(100, prev + 34);
+      });
+    }, 240);
+
+    return () => window.clearInterval(stepTimer);
+  }, [
+    autoTake,
+    workflow,
+    cameraMode,
+    allCaptured,
+    isHardBlocked,
+    poseState.isAligned,
+    poseState.faceCount,
+    frames,
+    currentTarget.angle,
+  ]);
+
+  useEffect(() => {
+    if (holdProgress >= 100 && autoTake && workflow === 'photo3' && !frames[currentTarget.angle]) {
+      captureAngle(activeAngleIdx, true);
+    }
+  }, [holdProgress, autoTake, workflow, frames, currentTarget.angle, activeAngleIdx, captureAngle]);
+
+  // Clear capture banner after 2.2s
+  useEffect(() => {
+    if (!lastCapturedBanner) return;
+    const t = window.setTimeout(() => setLastCapturedBanner(null), 2200);
+    return () => window.clearTimeout(t);
+  }, [lastCapturedBanner]);
+
   // Guided Video KYC automatic 3-step capture sequence (pauses if hard violation)
   useEffect(() => {
     if (!kycRunning) return;
@@ -349,7 +405,7 @@ export const FaceScanScreen: React.FC = () => {
     }
     if (isHardBlocked) return;
     const timer = window.setTimeout(() => {
-      captureAngle(kycStep);
+      captureAngle(kycStep, true);
       setKycStep((s) => s + 1);
     }, 1100);
     return () => window.clearTimeout(timer);
@@ -368,7 +424,7 @@ export const FaceScanScreen: React.FC = () => {
   const handleAutoCaptureRemaining = () => {
     if (isHardBlocked) return;
     CAPTURE_ORDER.forEach((a, idx) => {
-      if (!frames[a.angle]) captureAngle(idx);
+      if (!frames[a.angle]) captureAngle(idx, true);
     });
   };
 
@@ -441,7 +497,6 @@ export const FaceScanScreen: React.FC = () => {
     navigate('onboarding-complete', { replace: true });
   };
 
-  // Green when aligned & 1 face; Red when multiple faces / identity mismatch / poor env; Amber when turning
   const guideBorderClass = allCaptured
     ? 'border-success shadow-[0_0_0_3px_rgba(22,135,89,0.3)]'
     : isHardBlocked
@@ -513,42 +568,58 @@ export const FaceScanScreen: React.FC = () => {
           </Badge>
         </section>
 
-        {/* Capture Mode Switcher */}
-        <div
-          role="tablist"
-          aria-label="Capture mode"
-          className="grid grid-cols-2 gap-xs bg-surface border border-outline rounded-lg p-xs shadow-[0_2px_8px_rgba(18,48,71,0.04)]"
-        >
+        {/* Capture Mode Switcher + Hybrid Auto-Take Toggle */}
+        <div className="flex items-center gap-xs">
+          <div
+            role="tablist"
+            aria-label="Capture mode"
+            className="flex-1 grid grid-cols-2 gap-xs bg-surface border border-outline rounded-lg p-xs shadow-[0_2px_8px_rgba(18,48,71,0.04)]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={workflow === 'photo3'}
+              onClick={() => {
+                setKycRunning(false);
+                setWorkflow('photo3');
+              }}
+              className={`min-h-[40px] rounded-md font-label text-label-sm inline-flex items-center justify-center gap-xs transition-colors ${
+                workflow === 'photo3'
+                  ? 'bg-primary text-on-primary'
+                  : 'text-on-surface-variant hover:bg-surface-variant'
+              }`}
+            >
+              <Icon name="photo_camera" className="text-[17px]" />
+              <span>3-Angle</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={workflow === 'videokyc'}
+              onClick={() => setWorkflow('videokyc')}
+              className={`min-h-[40px] rounded-md font-label text-label-sm inline-flex items-center justify-center gap-xs transition-colors ${
+                workflow === 'videokyc'
+                  ? 'bg-primary text-on-primary'
+                  : 'text-on-surface-variant hover:bg-surface-variant'
+              }`}
+            >
+              <Icon name="videocam" className="text-[17px]" />
+              <span>Video KYC</span>
+            </button>
+          </div>
+
           <button
             type="button"
-            role="tab"
-            aria-selected={workflow === 'photo3'}
-            onClick={() => {
-              setKycRunning(false);
-              setWorkflow('photo3');
-            }}
-            className={`min-h-[44px] rounded-md font-label text-label-sm inline-flex items-center justify-center gap-xs transition-colors ${
-              workflow === 'photo3'
-                ? 'bg-primary text-on-primary'
-                : 'text-on-surface-variant hover:bg-surface-variant'
+            aria-pressed={autoTake}
+            onClick={() => setAutoTake((v) => !v)}
+            className={`min-h-[48px] px-md rounded-lg border font-label text-label-sm inline-flex items-center gap-xs shrink-0 transition-colors ${
+              autoTake
+                ? 'bg-success-container border-success/40 text-success'
+                : 'bg-surface border-outline text-on-surface-variant'
             }`}
           >
-            <Icon name="photo_camera" className="text-[18px]" />
-            <span>3-Angle Photo</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={workflow === 'videokyc'}
-            onClick={() => setWorkflow('videokyc')}
-            className={`min-h-[44px] rounded-md font-label text-label-sm inline-flex items-center justify-center gap-xs transition-colors ${
-              workflow === 'videokyc'
-                ? 'bg-primary text-on-primary'
-                : 'text-on-surface-variant hover:bg-surface-variant'
-            }`}
-          >
-            <Icon name="videocam" className="text-[18px]" />
-            <span>Video KYC</span>
+            <Icon name={autoTake ? 'auto_awesome' : 'touch_app'} className="text-[17px]" />
+            <span>{autoTake ? 'Auto-Take' : 'Manual'}</span>
           </button>
         </div>
 
@@ -568,6 +639,17 @@ export const FaceScanScreen: React.FC = () => {
                 {poseState.popupAlert}
               </span>
             </div>
+          </div>
+        )}
+
+        {/* Instant Capture Confirmation Banner */}
+        {lastCapturedBanner && (
+          <div
+            role="status"
+            className="bg-success-container border border-success/40 rounded-lg px-md py-xs flex items-center justify-center gap-xs text-success font-label text-label-sm"
+          >
+            <Icon name="check_circle" className="text-[17px]" />
+            <span>{lastCapturedBanner}</span>
           </div>
         )}
 
@@ -620,22 +702,34 @@ export const FaceScanScreen: React.FC = () => {
               </button>
             </div>
 
-            {/* Bottom Live Directional Guidance Pill */}
+            {/* Bottom Live Directional Guidance Pill + Auto-Take Stability Bar */}
             {!allCaptured && (
-              <div
-                aria-live="polite"
-                className={`absolute bottom-2.5 left-2.5 right-2.5 px-sm py-1.5 rounded-lg backdrop-blur-sm flex items-center justify-center gap-xs shadow-sm ${
-                  isHardBlocked
-                    ? 'bg-error/95 text-white'
-                    : poseState.isAligned
-                    ? 'bg-success/95 text-white'
-                    : 'bg-[#123047]/90 text-white'
-                }`}
-              >
-                <Icon name={poseState.directionIcon} className="text-[16px] shrink-0" />
-                <span className="font-label text-[12px] truncate">
-                  {poseState.guidanceText}
-                </span>
+              <div className="absolute bottom-2.5 left-2.5 right-2.5 flex flex-col gap-1">
+                {holdProgress > 0 && (
+                  <div className="w-full h-1.5 bg-white/30 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-success transition-all duration-200"
+                      style={{ width: `${holdProgress}%` }}
+                    />
+                  </div>
+                )}
+                <div
+                  aria-live="polite"
+                  className={`px-sm py-1.5 rounded-lg backdrop-blur-sm flex items-center justify-center gap-xs shadow-sm ${
+                    isHardBlocked
+                      ? 'bg-error/95 text-white'
+                      : poseState.isAligned
+                      ? 'bg-success/95 text-white'
+                      : 'bg-[#123047]/90 text-white'
+                  }`}
+                >
+                  <Icon name={poseState.directionIcon} className="text-[16px] shrink-0" />
+                  <span className="font-label text-[12px] truncate">
+                    {holdProgress > 0
+                      ? `Hold steady… Auto-capturing (${holdProgress}%)`
+                      : poseState.guidanceText}
+                  </span>
+                </div>
               </div>
             )}
 
@@ -794,7 +888,7 @@ export const FaceScanScreen: React.FC = () => {
                 <button
                   type="button"
                   disabled={isHardBlocked}
-                  onClick={() => captureAngle(activeAngleIdx)}
+                  onClick={() => captureAngle(activeAngleIdx, false)}
                   className={`w-full min-h-[52px] px-xl rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                     poseState.isAligned
                       ? 'bg-success text-on-primary'
