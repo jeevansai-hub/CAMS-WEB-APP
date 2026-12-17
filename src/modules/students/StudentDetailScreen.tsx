@@ -278,6 +278,17 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                   </div>
                   <div className="flex items-center justify-between gap-sm">
                     <dt className="font-caption text-caption text-on-surface-variant">
+                      Enrollment version
+                    </dt>
+                    <dd className="font-mono text-label-sm text-primary font-semibold">
+                      v{extraction.version ?? 1}
+                      {extraction.previousVersions?.length
+                        ? ` (${extraction.previousVersions.length} archived)`
+                        : ''}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-sm">
+                    <dt className="font-caption text-caption text-on-surface-variant">
                       Extracted at
                     </dt>
                     <dd className="font-caption text-caption text-on-surface tabular-nums">
@@ -287,6 +298,45 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                 </dl>
               </article>
             </section>
+
+            {/* Archived Previous Versions */}
+            {extraction.previousVersions && extraction.previousVersions.length > 0 && (
+              <section className="flex flex-col gap-sm">
+                <h2 className="font-title text-title-lg text-on-surface">
+                  Previous enrollment versions ({extraction.previousVersions.length})
+                </h2>
+                <div className="flex flex-col gap-xs">
+                  {[...extraction.previousVersions].reverse().map((ver) => (
+                    <article
+                      key={`${ver.version}-${ver.folderPath}`}
+                      className="bg-surface border border-outline rounded-lg p-md flex flex-col gap-xs"
+                    >
+                      <div className="flex items-center justify-between gap-sm">
+                        <span className="font-mono text-label-sm text-primary font-semibold">
+                          Version v{ver.version}
+                        </span>
+                        <span className="font-caption text-[11px] text-on-surface-variant tabular-nums">
+                          {ver.extractedAt} · Q:{ver.livenessScore}%
+                        </span>
+                      </div>
+                      <span className="font-mono text-[11px] text-on-surface-variant truncate">
+                        {ver.folderPath}/
+                      </span>
+                      <div className="flex items-center gap-xs pt-xs">
+                        {ver.frames.map((vf) => (
+                          <img
+                            key={vf.angle}
+                            src={vf.presignedGetUrl ?? vf.storageUrl ?? vf.dataUrl}
+                            alt={`v${ver.version} ${vf.label}`}
+                            className="w-10 h-10 rounded-sm object-cover border border-outline"
+                          />
+                        ))}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
           </>
         ) : (
           <article className="bg-surface border border-outline rounded-lg p-xl text-center flex flex-col items-center gap-sm">
@@ -307,9 +357,11 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
             onClick={() => navigate('onboarding-scan')}
             className="w-full min-h-[52px] px-xl bg-primary text-on-primary rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95"
           >
-            <Icon name="photo_camera" className="text-[20px]" />
+            <Icon name="refresh" className="text-[20px]" />
             <span>
-              {student.faceOnboarded ? 'Re-capture 3-angle face PNGs' : 'Start 3-angle face scan'}
+              {student.faceOnboarded
+                ? `Retake / Modify Face (save as v${(extraction?.version ?? 1) + 1})`
+                : 'Start 3-angle face scan'}
             </span>
           </button>
         )}

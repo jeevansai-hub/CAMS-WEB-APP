@@ -415,7 +415,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
 
                     {student.faceOnboarded ? (
                       <Badge variant="success" icon="check_circle">
-                        Onboarded
+                        Onboarded · v{student.faceExtraction?.version ?? 1}
                       </Badge>
                     ) : (
                       <Badge variant="warning" icon="schedule">
@@ -437,17 +437,32 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                           />
                         ))}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          selectEcapStudent(student.regNumber);
-                          navigate('student-detail');
-                        }}
-                        className="min-h-[40px] px-md bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:bg-soft-cyan"
-                      >
-                        <Icon name="folder_open" className="text-[16px]" />
-                        <span>View PNGs</span>
-                      </button>
+                      <div className="flex items-center gap-xs shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectEcapStudent(student.regNumber);
+                            navigate('student-detail');
+                          }}
+                          className="min-h-[40px] px-sm bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:bg-soft-cyan"
+                        >
+                          <Icon name="folder_open" className="text-[16px]" />
+                          <span>View PNGs</span>
+                        </button>
+                        {permissions.canOnboardStudent && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              lookupEcapStudent(student.regNumber);
+                              navigate('ecap-record');
+                            }}
+                            className="min-h-[40px] px-sm bg-surface border border-outline text-primary rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:bg-primary-container"
+                          >
+                            <Icon name="refresh" className="text-[16px]" />
+                            <span>Retake / Modify</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
 

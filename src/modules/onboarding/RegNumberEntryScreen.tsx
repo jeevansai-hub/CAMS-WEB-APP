@@ -218,7 +218,9 @@ export const RegNumberEntryScreen: React.FC = () => {
                           : 'bg-warning-container text-warning'
                       }`}
                     >
-                      {s.faceOnboarded ? 'Scanned' : 'Pending Scan'}
+                      {s.faceOnboarded
+                        ? `Enrolled v${s.faceExtraction?.version ?? 1}`
+                        : 'Pending Scan'}
                     </span>
                   </div>
                   <p className="font-label text-label-md text-on-surface truncate">{s.name}</p>
@@ -245,10 +247,14 @@ export const RegNumberEntryScreen: React.FC = () => {
                       lookupEcapStudent(s.regNumber);
                       navigate('ecap-loading');
                     }}
-                    className="min-h-[36px] px-sm rounded-md bg-primary text-on-primary font-caption text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-95 transition-opacity"
+                    className={`min-h-[36px] px-sm rounded-md font-caption text-[11px] font-semibold inline-flex items-center gap-1 transition-opacity ${
+                      s.faceOnboarded
+                        ? 'bg-primary-container text-primary border border-outline hover:bg-soft-cyan'
+                        : 'bg-primary text-on-primary hover:opacity-95'
+                    }`}
                   >
-                    <Icon name="face" className="text-[14px]" />
-                    <span>Scan</span>
+                    <Icon name={s.faceOnboarded ? 'refresh' : 'face'} className="text-[14px]" />
+                    <span>{s.faceOnboarded ? 'Retake / Modify' : 'Scan'}</span>
                   </button>
                 </div>
               </article>

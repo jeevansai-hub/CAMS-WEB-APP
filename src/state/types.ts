@@ -77,7 +77,19 @@ export interface CapturedFaceFrame {
   capturedAt: string;
 }
 
+export interface FaceExtractionVersion {
+  version: number;
+  folderPath: string;
+  embeddingHash: string;
+  livenessScore: number;
+  storageProvider?: 'r2' | 'firebase' | 'local';
+  extractedAt: string;
+  frames: CapturedFaceFrame[];
+}
+
 export interface FaceExtractionRecord {
+  version?: number;
+  previousVersions?: FaceExtractionVersion[];
   folderPath: string;
   embeddingHash: string;
   livenessScore: number;

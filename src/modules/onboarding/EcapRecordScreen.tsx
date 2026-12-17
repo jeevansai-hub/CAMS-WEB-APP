@@ -132,6 +132,21 @@ export const EcapRecordScreen: React.FC = () => {
           </span>
         </label>
 
+        {/* Retake / Version Notice if Already Enrolled */}
+        {student.faceOnboarded && (
+          <div className="bg-primary-container border border-outline rounded-lg px-lg py-md flex items-start gap-sm">
+            <Icon name="history" className="text-[20px] text-primary shrink-0 mt-0.5" />
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <span className="font-label text-label-md text-on-primary-container">
+                Existing enrollment detected (v{student.faceExtraction?.version ?? 1})
+              </span>
+              <span className="font-caption text-caption text-on-surface-variant">
+                Retaking or modifying will preserve v{student.faceExtraction?.version ?? 1} and store v{(student.faceExtraction?.version ?? 1) + 1} in a separate R2 version folder.
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Direct Action to Camera Scan */}
         <section aria-label="Student record actions" className="flex flex-col gap-sm">
           <button
@@ -141,7 +156,11 @@ export const EcapRecordScreen: React.FC = () => {
             className="w-full min-h-[52px] px-xl py-md bg-primary text-on-primary rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm transition-colors duration-state-change hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Icon name="photo_camera" className="text-[20px]" />
-            <span>This is the correct student · Open camera</span>
+            <span>
+              {student.faceOnboarded
+                ? `Retake / Modify face scan (v${(student.faceExtraction?.version ?? 1) + 1})`
+                : 'This is the correct student · Open camera'}
+            </span>
           </button>
 
           <button

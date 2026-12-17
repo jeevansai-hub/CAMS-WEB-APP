@@ -253,8 +253,16 @@ export const FaceScanScreen: React.FC = () => {
   }, [cameraMode, facing, targetAngle, allCaptured, student, logScanViolation]);
 
   const dept = student?.department || 'CSE';
-  const folderPath = student
+  const currentVersion =
+    student?.faceExtraction?.version ?? (student?.faceOnboarded ? 1 : 0);
+  const nextVersion = student?.faceOnboarded ? currentVersion + 1 : 1;
+  const baseFolderPath = student
     ? buildStudentFolderPath(dept, student.batch, student.regNumber)
+    : '';
+  const folderPath = baseFolderPath
+    ? nextVersion > 1
+      ? `${baseFolderPath}/v${nextVersion}`
+      : baseFolderPath
     : '';
 
   // Prefetch R2 presigned PUT & GET URLs as soon as FaceScan opens for zero-latency upload
@@ -583,6 +591,7 @@ export const FaceScanScreen: React.FC = () => {
 
     const metadataJson = {
       schemaVersion: '1.0',
+      version: nextVersion,
       student: {
         regNumber: student.regNumber,
         name: student.name,
@@ -633,6 +642,7 @@ export const FaceScanScreen: React.FC = () => {
         : 98;
 
     const extraction: FaceExtractionRecord = {
+      version: nextVersion,
       folderPath,
       embeddingHash,
       livenessScore: avgQuality,

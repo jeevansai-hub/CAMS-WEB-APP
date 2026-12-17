@@ -559,17 +559,45 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev,
       ecapDirectory: prev.ecapDirectory.map((st) => {
         if (st.regNumber !== normalized) return st;
+        let nextExtraction = extraction ?? st.faceExtraction;
+        if (extraction && st.faceOnboarded && st.faceExtraction) {
+          const prevVersionNum = st.faceExtraction.version ?? 1;
+          const archivedPrev = {
+            version: prevVersionNum,
+            folderPath: st.faceExtraction.folderPath,
+            embeddingHash: st.faceExtraction.embeddingHash,
+            livenessScore: st.faceExtraction.livenessScore,
+            storageProvider: st.faceExtraction.storageProvider,
+            extractedAt: st.faceExtraction.extractedAt,
+            frames: st.faceExtraction.frames.map((f) =>
+              f.storageUrl || f.r2Key ? { ...f, dataUrl: '' } : f
+            ),
+          };
+          nextExtraction = {
+            ...extraction,
+            version: prevVersionNum + 1,
+            previousVersions: [
+              ...(st.faceExtraction.previousVersions ?? []),
+              archivedPrev,
+            ],
+          };
+        } else if (extraction) {
+          nextExtraction = {
+            ...extraction,
+            version: extraction.version ?? 1,
+          };
+        }
         updatedStudent = {
           ...st,
           faceOnboarded: true,
           onboardedBy: prev.faculty.name,
-          faceExtraction: extraction ?? st.faceExtraction,
+          faceExtraction: nextExtraction,
         };
         return updatedStudent;
       }),
       selectedEcapStudent:
         prev.selectedEcapStudent?.regNumber === normalized
-          ? {
+          ? updatedStudent ?? {
               ...prev.selectedEcapStudent,
               faceOnboarded: true,
               onboardedBy: prev.faculty.name,
