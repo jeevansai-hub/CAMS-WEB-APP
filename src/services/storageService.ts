@@ -116,17 +116,81 @@ export async function uploadRecordingToStorage(
   }
 }
 
+const presignCache = new Map<string, PresignUploadItem>();
+
+export async function prefetchOnboardingPresign(
+  items: Array<{ key: string; contentType: string }>,
+  expiresIn = 900
+): Promise<Map<string, PresignUploadItem>> {
+  const missing = items.filter((it) => !presignCache.has(it.key));
+  if (missing.length > 0) {
+    try {
+      const res = await fetch(getR2PresignEndpoint(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'upload-batch', items: missing, expiresIn }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          configured?: boolean;
+          items?: PresignUploadItem[];
+        };
+        if (data.configured && Array.isArray(data.items)) {
+          for (const signed of data.items) {
+            presignCache.set(signed.key, signed);
+          }
+        }
+      }
+    } catch {
+      // Fallback handled at upload time
+    }
+  }
+  return presignCache;
+}
+
+export async function uploadSingleFrameToR2(
+  frame: CapturedFaceFrame,
+  rawBlob?: Blob | null
+): Promise<CapturedFaceFrame> {
+  try {
+    if (!presignCache.has(frame.storagePath)) {
+      await prefetchOnboardingPresign([{ key: frame.storagePath, contentType: 'image/png' }]);
+    }
+    const signed = presignCache.get(frame.storagePath);
+    if (!signed) return frame;
+
+    const payloadBlob = rawBlob ?? dataUrlToBlob(frame.dataUrl);
+    const putRes = await fetch(signed.uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': signed.contentType },
+      body: payloadBlob,
+    });
+    if (!putRes.ok) return frame;
+    return {
+      ...frame,
+      r2Key: signed.key,
+      storageUrl: signed.readUrl,
+      presignedGetUrl: signed.readUrl,
+      storageProvider: 'r2',
+    };
+  } catch {
+    return frame;
+  }
+}
+
 /**
  * Uploads lossless PNG face frames and optional scan recording to Cloudflare R2
- * via direct S3 presigned PUT URLs. Falls back to Firebase Storage if R2 env vars
- * are not yet configured.
+ * via direct S3 presigned PUT URLs (reusing any prefetched URLs and pre-uploaded
+ * frame promises for minimal latency). Falls back to Firebase Storage if R2 is unavailable.
  */
 export async function uploadOnboardingAssets(
   frames: CapturedFaceFrame[],
   recordingPath?: string,
   recordingBlob?: Blob | null,
   metadataPath?: string,
-  metadataJson?: Record<string, unknown>
+  metadataJson?: Record<string, unknown>,
+  rawBlobs?: Partial<Record<string, Blob>>,
+  inFlightFrames?: Partial<Record<string, Promise<CapturedFaceFrame>>>
 ): Promise<{
   frames: CapturedFaceFrame[];
   recordingUrl?: string;
@@ -153,98 +217,70 @@ export async function uploadOnboardingAssets(
   }
 
   try {
-    const presignRes = await fetch(getR2PresignEndpoint(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'upload-batch', items, expiresIn: 900 }),
-    });
+    const cache = await prefetchOnboardingPresign(items, 900);
+    if (cache.has(frames[0]?.storagePath ?? '')) {
+      const framePromises = frames.map(async (frame): Promise<CapturedFaceFrame> => {
+        const existingPromise = inFlightFrames?.[frame.angle];
+        if (existingPromise) {
+          const done = await existingPromise;
+          if (done.storageProvider === 'r2') return done;
+        }
+        return uploadSingleFrameToR2(frame, rawBlobs?.[frame.angle]);
+      });
 
-    if (presignRes.ok) {
-      const presignData = (await presignRes.json()) as {
-        configured?: boolean;
-        items?: PresignUploadItem[];
-      };
-
-      if (presignData.configured && Array.isArray(presignData.items)) {
-        const byKey = new Map(presignData.items.map((item) => [item.key, item]));
-
-        const uploadedFrames = await Promise.all(
-          frames.map(async (frame): Promise<CapturedFaceFrame> => {
-            const signed = byKey.get(frame.storagePath);
-            if (!signed) return frame;
-            try {
-              const pngBlob = dataUrlToBlob(frame.dataUrl);
-              const putRes = await fetch(signed.uploadUrl, {
-                method: 'PUT',
-                headers: { 'Content-Type': signed.contentType },
-                body: pngBlob,
-              });
-              if (!putRes.ok) return frame;
-              return {
-                ...frame,
-                r2Key: signed.key,
-                storageUrl: signed.readUrl,
-                presignedGetUrl: signed.readUrl,
-                storageProvider: 'r2',
-              };
-            } catch {
-              return frame;
-            }
-          })
-        );
-
-        let recordingUrl: string | undefined;
-        let recordingR2Key: string | undefined;
-        if (recordingPath && recordingBlob) {
-          const signedRec = byKey.get(recordingPath);
-          if (signedRec) {
-            try {
-              const recPut = await fetch(signedRec.uploadUrl, {
-                method: 'PUT',
-                headers: { 'Content-Type': signedRec.contentType },
-                body: recordingBlob,
-              });
-              if (recPut.ok) {
-                recordingUrl = signedRec.readUrl;
-                recordingR2Key = signedRec.key;
-              }
-            } catch {
-              // optional recording fallback
-            }
+      const recordingPromise = (async () => {
+        if (!recordingPath || !recordingBlob) return {};
+        const signedRec = cache.get(recordingPath);
+        if (!signedRec) return {};
+        try {
+          const recPut = await fetch(signedRec.uploadUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': signedRec.contentType },
+            body: recordingBlob,
+          });
+          if (recPut.ok) {
+            return { recordingUrl: signedRec.readUrl, recordingR2Key: signedRec.key };
           }
+        } catch {
+          // optional recording fallback
         }
+        return {};
+      })();
 
-        let metadataUrl: string | undefined;
-        let metadataR2Key: string | undefined;
-        if (metadataPath && metadataJson) {
-          const signedMeta = byKey.get(metadataPath);
-          if (signedMeta) {
-            try {
-              const metaPut = await fetch(signedMeta.uploadUrl, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(metadataJson, null, 2),
-              });
-              if (metaPut.ok) {
-                metadataUrl = signedMeta.readUrl;
-                metadataR2Key = signedMeta.key;
-              }
-            } catch {
-              // optional metadata fallback
-            }
+      const metadataPromise = (async () => {
+        if (!metadataPath || !metadataJson) return {};
+        const signedMeta = cache.get(metadataPath);
+        if (!signedMeta) return {};
+        try {
+          const metaPut = await fetch(signedMeta.uploadUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(metadataJson, null, 2),
+          });
+          if (metaPut.ok) {
+            return { metadataUrl: signedMeta.readUrl, metadataR2Key: signedMeta.key };
           }
+        } catch {
+          // optional metadata fallback
         }
+        return {};
+      })();
 
-        if (uploadedFrames.some((f) => f.storageProvider === 'r2')) {
-          return {
-            frames: uploadedFrames,
-            recordingUrl,
-            recordingR2Key,
-            metadataUrl,
-            metadataR2Key,
-            provider: 'r2',
-          };
-        }
+      const [uploadedFrames, recRes, metaRes] = await Promise.all([
+        Promise.all(framePromises),
+        recordingPromise,
+        metadataPromise,
+      ]);
+
+      if (uploadedFrames.some((f) => f.storageProvider === 'r2')) {
+        return {
+          frames: uploadedFrames,
+          recordingUrl: recRes.recordingUrl,
+          recordingR2Key: recRes.recordingR2Key,
+          metadataUrl: metaRes.metadataUrl,
+          metadataR2Key: metaRes.metadataR2Key,
+          provider: 'r2',
+        };
       }
     }
   } catch {

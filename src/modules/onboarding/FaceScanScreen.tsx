@@ -16,7 +16,11 @@ import {
   detectFacePoseFromCanvas,
   type PoseDetectionResult,
 } from '@/services/facePoseDetector';
-import { uploadOnboardingAssets } from '@/services/storageService';
+import {
+  prefetchOnboardingPresign,
+  uploadOnboardingAssets,
+  uploadSingleFrameToR2,
+} from '@/services/storageService';
 import type { CapturedFaceFrame, FaceAngle, FaceExtractionRecord } from '@/state/types';
 
 type CaptureWorkflow = 'photo3' | 'videokyc';
@@ -98,6 +102,11 @@ export const FaceScanScreen: React.FC = () => {
     poseState.violation === 'IDENTITY_MISMATCH' ||
     poseState.violation === 'POOR_LIGHTING' ||
     poseState.violation === 'BLUR_DETECTED';
+
+  const rawBlobsRef = useRef<Partial<Record<FaceAngle, Blob>>>({});
+  const inFlightUploadsRef = useRef<
+    Partial<Record<FaceAngle, Promise<CapturedFaceFrame>>>
+  >({});
 
   const stopActiveStream = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -248,6 +257,21 @@ export const FaceScanScreen: React.FC = () => {
     ? buildStudentFolderPath(dept, student.batch, student.regNumber)
     : '';
 
+  // Prefetch R2 presigned PUT & GET URLs as soon as FaceScan opens for zero-latency upload
+  useEffect(() => {
+    if (!student || !folderPath) return;
+    void prefetchOnboardingPresign(
+      [
+        { key: `${folderPath}/front.png`, contentType: 'image/png' },
+        { key: `${folderPath}/left.png`, contentType: 'image/png' },
+        { key: `${folderPath}/right.png`, contentType: 'image/png' },
+        { key: `${folderPath}/${student.regNumber}_scan.webm`, contentType: 'video/webm' },
+        { key: `${folderPath}/extraction_metadata.json`, contentType: 'application/json' },
+      ],
+      900
+    );
+  }, [student, folderPath]);
+
   const captureAngle = useCallback(
     (angleIdx: number, isAuto = false) => {
       if (!student) return;
@@ -376,6 +400,17 @@ export const FaceScanScreen: React.FC = () => {
         if (nextMissing !== -1) setActiveAngleIdx(nextMissing);
         return next;
       });
+
+      // Encode lossless PNG Blob and start background R2 upload immediately
+      canvas.toBlob((blob) => {
+        if (blob) {
+          rawBlobsRef.current[target.angle] = blob;
+        }
+        inFlightUploadsRef.current[target.angle] = uploadSingleFrameToR2(
+          captured,
+          blob
+        );
+      }, 'image/png');
     },
     [
       cameraMode,
@@ -498,6 +533,8 @@ export const FaceScanScreen: React.FC = () => {
   const handleRemoveFrame = (angle: FaceAngle, idx: number) => {
     setHoldProgress(0);
     setKycRunning(false);
+    delete rawBlobsRef.current[angle];
+    delete inFlightUploadsRef.current[angle];
     setFrames((prev) => {
       const next = { ...prev };
       delete next[angle];
@@ -514,6 +551,8 @@ export const FaceScanScreen: React.FC = () => {
     setHoldProgress(0);
     setKycRunning(false);
     setKycStep(0);
+    rawBlobsRef.current = {};
+    inFlightUploadsRef.current = {};
     referenceSignatureRef.current = null;
     setIdentityScores([]);
     setFrames({});
@@ -576,7 +615,9 @@ export const FaceScanScreen: React.FC = () => {
       recordingPath,
       recordingBlob,
       metadataPath,
-      metadataJson
+      metadataJson,
+      rawBlobsRef.current,
+      inFlightUploadsRef.current
     );
     const uploadedFrames = uploadResult.frames;
     const recordingUrl = uploadResult.recordingUrl;
