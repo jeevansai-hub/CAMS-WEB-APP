@@ -67,6 +67,7 @@ export const FaceScanScreen: React.FC = () => {
   const [poseState, setPoseState] = useState<PoseDetectionResult>({
     faceCount: 0,
     faceDetected: false,
+    isProperFace: false,
     detectedAngle: 'none',
     isCentered: false,
     isAligned: false,
@@ -74,7 +75,7 @@ export const FaceScanScreen: React.FC = () => {
     violation: 'NO_FACE',
     popupAlert: null,
     yawOffset: 0,
-    guidanceText: 'Place your face inside the oval guide',
+    guidanceText: 'No face detected · Position your face inside the oval',
     directionIcon: 'center_focus_strong',
     confidence: 0,
     brightnessScore: 88,
@@ -346,8 +347,8 @@ export const FaceScanScreen: React.FC = () => {
     ]
   );
 
-  // Hybrid Pose-Locked Auto-Take (only triggers in live WebRTC camera mode when aligned & 1 face,
-  // or when Auto-Take is enabled & pose holds steady for ~750ms)
+  // Strict Pose-Locked Auto-Capture: ONLY runs when a proper single face is aligned
+  // and passes all lighting, sharpness, and identity checks.
   useEffect(() => {
     if (
       !autoTake ||
@@ -355,6 +356,7 @@ export const FaceScanScreen: React.FC = () => {
       cameraMode !== 'camera' ||
       allCaptured ||
       isHardBlocked ||
+      !poseState.isProperFace ||
       !poseState.isAligned ||
       poseState.faceCount !== 1 ||
       frames[currentTarget.angle]
@@ -366,9 +368,9 @@ export const FaceScanScreen: React.FC = () => {
     const stepTimer = window.setInterval(() => {
       setHoldProgress((prev) => {
         if (prev >= 100) return 100;
-        return Math.min(100, prev + 34);
+        return Math.min(100, prev + 25);
       });
-    }, 240);
+    }, 250);
 
     return () => window.clearInterval(stepTimer);
   }, [
@@ -377,6 +379,7 @@ export const FaceScanScreen: React.FC = () => {
     cameraMode,
     allCaptured,
     isHardBlocked,
+    poseState.isProperFace,
     poseState.isAligned,
     poseState.faceCount,
     frames,
@@ -384,10 +387,25 @@ export const FaceScanScreen: React.FC = () => {
   ]);
 
   useEffect(() => {
-    if (holdProgress >= 100 && autoTake && workflow === 'photo3' && !frames[currentTarget.angle]) {
+    if (
+      holdProgress >= 100 &&
+      autoTake &&
+      workflow === 'photo3' &&
+      poseState.isProperFace &&
+      !frames[currentTarget.angle]
+    ) {
       captureAngle(activeAngleIdx, true);
     }
-  }, [holdProgress, autoTake, workflow, frames, currentTarget.angle, activeAngleIdx, captureAngle]);
+  }, [
+    holdProgress,
+    autoTake,
+    workflow,
+    poseState.isProperFace,
+    frames,
+    currentTarget.angle,
+    activeAngleIdx,
+    captureAngle,
+  ]);
 
   // Clear capture banner after 2.2s
   useEffect(() => {
@@ -619,7 +637,7 @@ export const FaceScanScreen: React.FC = () => {
             }`}
           >
             <Icon name={autoTake ? 'auto_awesome' : 'touch_app'} className="text-[17px]" />
-            <span>{autoTake ? 'Auto-Take' : 'Manual'}</span>
+            <span>{autoTake ? 'Auto Capture' : 'Manual'}</span>
           </button>
         </div>
 
@@ -726,7 +744,7 @@ export const FaceScanScreen: React.FC = () => {
                   <Icon name={poseState.directionIcon} className="text-[16px] shrink-0" />
                   <span className="font-label text-[12px] truncate">
                     {holdProgress > 0
-                      ? `Hold steady… Auto-capturing (${holdProgress}%)`
+                      ? `Hold position… Stay still (${holdProgress}%)`
                       : poseState.guidanceText}
                   </span>
                 </div>
@@ -887,10 +905,13 @@ export const FaceScanScreen: React.FC = () => {
               <>
                 <button
                   type="button"
-                  disabled={isHardBlocked}
+                  disabled={
+                    isHardBlocked ||
+                    (cameraMode === 'camera' && !autoTake && !poseState.faceDetected)
+                  }
                   onClick={() => captureAngle(activeAngleIdx, false)}
                   className={`w-full min-h-[52px] px-xl rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                    poseState.isAligned
+                    poseState.isProperFace
                       ? 'bg-success text-on-primary'
                       : 'bg-primary text-on-primary'
                   }`}
@@ -899,21 +920,27 @@ export const FaceScanScreen: React.FC = () => {
                   <span>
                     {isHardBlocked
                       ? 'Resolve alert to capture'
-                      : poseState.isAligned
+                      : autoTake && cameraMode === 'camera'
+                      ? poseState.isProperFace
+                        ? `Hold position… Auto-capturing ${currentTarget.label}`
+                        : `Waiting for proper ${currentTarget.label}…`
+                      : poseState.isProperFace
                       ? `Capture Aligned ${currentTarget.label} PNG`
                       : `Capture ${currentTarget.label} PNG`}
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  disabled={isHardBlocked}
-                  onClick={handleAutoCaptureRemaining}
-                  className="w-full min-h-[48px] px-xl bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-md inline-flex items-center justify-center gap-sm hover:bg-soft-cyan disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Icon name="burst_mode" className="text-[18px]" />
-                  <span>Auto-capture all 3 angles</span>
-                </button>
+                {cameraMode === 'synthetic' && (
+                  <button
+                    type="button"
+                    disabled={isHardBlocked}
+                    onClick={handleAutoCaptureRemaining}
+                    className="w-full min-h-[48px] px-xl bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-md inline-flex items-center justify-center gap-sm hover:bg-soft-cyan disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Icon name="burst_mode" className="text-[18px]" />
+                    <span>Studio capture all 3 angles</span>
+                  </button>
+                )}
               </>
             )
           ) : (
