@@ -14,6 +14,9 @@ export const RegNumberEntryScreen: React.FC = () => {
   } = useAppState();
   const { navigate, goBack } = useRouter();
 
+  const [sectionChip, setSectionChip] = useState<string>(onboardingScope.section || 'ALL');
+  const [quickFilter, setQuickFilter] = useState('');
+
   const normalizedScopeBatch = onboardingScope.batch.replace('-', '–');
   const scopedStudents = ecapDirectory.filter((s) => {
     const deptMatch = !onboardingScope.department || s.department === onboardingScope.department;
@@ -21,10 +24,15 @@ export const RegNumberEntryScreen: React.FC = () => {
       !onboardingScope.batch ||
       s.batch === normalizedScopeBatch ||
       s.batch === onboardingScope.batch;
-    const secMatch = !onboardingScope.section || s.section === onboardingScope.section;
-    return deptMatch && batchMatch && secMatch;
+    const secMatch = sectionChip === 'ALL' || s.section === sectionChip;
+    if (!deptMatch || !batchMatch || !secMatch) return false;
+    if (quickFilter.trim()) {
+      const q = quickFilter.trim().toLowerCase();
+      return s.regNumber.toLowerCase().includes(q) || s.name.toLowerCase().includes(q);
+    }
+    return true;
   });
-  const displayStudents = scopedStudents.length > 0 ? scopedStudents : ecapDirectory;
+  const displayStudents = scopedStudents;
 
   const [regNumber, setRegNumber] = useState(
     onboardingRegNumber || displayStudents[0]?.regNumber || '24L31A5414'
@@ -156,7 +164,7 @@ export const RegNumberEntryScreen: React.FC = () => {
           </button>
         </form>
 
-        {/* Predefined Students in Scope (1-Tap Scan & Individual Dashboard) */}
+        {/* Predefined Students in Scope (Section Filters + 1-Tap Scan & Individual Dashboard) */}
         <section aria-label="Predefined students in scope" className="flex flex-col gap-sm">
           <div className="flex items-center justify-between gap-sm">
             <h2 className="font-title text-title-md text-on-surface">
@@ -166,6 +174,32 @@ export const RegNumberEntryScreen: React.FC = () => {
               {displayStudents.length} records
             </span>
           </div>
+
+          <div className="flex items-center gap-xs overflow-x-auto no-scrollbar">
+            {(['ALL', 'AI&DS-A', 'AI&DS-B', 'AI&DS-C'] as const).map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => setSectionChip(sec)}
+                className={`min-h-[34px] px-md py-1 rounded-full font-label text-label-sm whitespace-nowrap transition-colors ${
+                  sectionChip === sec
+                    ? 'bg-primary text-on-primary'
+                    : 'bg-surface border border-outline text-on-surface-variant hover:bg-primary-container'
+                }`}
+              >
+                {sec === 'ALL' ? 'All Sections' : sec}
+              </button>
+            ))}
+          </div>
+
+          <input
+            type="search"
+            value={quickFilter}
+            onChange={(e) => setQuickFilter(e.target.value)}
+            placeholder="Filter by roll no or student name…"
+            className="min-h-[42px] w-full px-md py-xs bg-surface border border-outline rounded-md font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary-blue focus:outline-none"
+          />
+
           <div className="flex flex-col gap-xs">
             {displayStudents.map((s) => (
               <article

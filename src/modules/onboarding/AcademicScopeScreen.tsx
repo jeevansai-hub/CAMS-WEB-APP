@@ -172,6 +172,7 @@ export const AcademicScopeScreen: React.FC = () => {
                 <option value="">All assigned sections</option>
                 <option value="AI&DS-A">Section AI&amp;DS-A</option>
                 <option value="AI&DS-B">Section AI&amp;DS-B</option>
+                <option value="AI&DS-C">Section AI&amp;DS-C</option>
                 <option value="CSE-A">Section CSE-A</option>
                 <option value="CSE-B">Section CSE-B</option>
                 <option value="CSE-C">Section CSE-C</option>

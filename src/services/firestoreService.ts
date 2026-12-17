@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
   limit,
@@ -18,6 +19,44 @@ import type {
   EcapStudentRecord,
 } from '@/state/types';
 
+async function commitBatchedStudents(students: EcapStudentRecord[]): Promise<void> {
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < students.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(firestoreDb);
+    const slice = students.slice(i, i + CHUNK_SIZE);
+    for (const st of slice) {
+      batch.set(doc(firestoreDb, 'students', st.regNumber), st);
+    }
+    await batch.commit();
+  }
+}
+
+export async function syncRealStudentsToFirestore(
+  students: EcapStudentRecord[]
+): Promise<boolean> {
+  try {
+    const snap = await getDocs(collection(firestoreDb, 'students'));
+    const validIds = new Set(students.map((s) => s.regNumber));
+    const existingIds = new Set<string>();
+
+    for (const d of snap.docs) {
+      if (!validIds.has(d.id)) {
+        await deleteDoc(doc(firestoreDb, 'students', d.id));
+      } else {
+        existingIds.add(d.id);
+      }
+    }
+
+    const missing = students.filter((s) => !existingIds.has(s.regNumber));
+    if (missing.length > 0) {
+      await commitBatchedStudents(missing);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function seedFirestoreIfEmpty(
   sessions: ClassSession[],
   students: EcapStudentRecord[],
@@ -26,20 +65,18 @@ export async function seedFirestoreIfEmpty(
 ): Promise<boolean> {
   try {
     const snap = await getDocs(query(collection(firestoreDb, 'sessions'), limit(1)));
-    if (!snap.empty) return true;
-
-    const batch = writeBatch(firestoreDb);
-    for (const s of sessions) {
-      batch.set(doc(firestoreDb, 'sessions', s.id), s);
+    if (snap.empty) {
+      const batch = writeBatch(firestoreDb);
+      for (const s of sessions) {
+        batch.set(doc(firestoreDb, 'sessions', s.id), s);
+      }
+      for (const n of notifications) {
+        batch.set(doc(firestoreDb, 'notifications', n.id), n);
+      }
+      batch.set(doc(firestoreDb, 'audit_logs', initialAudit.id), initialAudit);
+      await batch.commit();
     }
-    for (const st of students) {
-      batch.set(doc(firestoreDb, 'students', st.regNumber), st);
-    }
-    for (const n of notifications) {
-      batch.set(doc(firestoreDb, 'notifications', n.id), n);
-    }
-    batch.set(doc(firestoreDb, 'audit_logs', initialAudit.id), initialAudit);
-    await batch.commit();
+    await syncRealStudentsToFirestore(students);
     return true;
   } catch {
     return false;
@@ -57,14 +94,12 @@ export async function resetFirestoreSeed(
     for (const s of sessions) {
       batch.set(doc(firestoreDb, 'sessions', s.id), s);
     }
-    for (const st of students) {
-      batch.set(doc(firestoreDb, 'students', st.regNumber), st);
-    }
     for (const n of notifications) {
       batch.set(doc(firestoreDb, 'notifications', n.id), n);
     }
     batch.set(doc(firestoreDb, 'audit_logs', resetAudit.id), resetAudit);
     await batch.commit();
+    await commitBatchedStudents(students);
     return true;
   } catch {
     return false;

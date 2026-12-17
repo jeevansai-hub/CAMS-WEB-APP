@@ -30,15 +30,24 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
   const [pageTab, setPageTab] = useState<StudentsPageTab>('onboard');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'onboarded'>('all');
+  const [sectionFilter, setSectionFilter] = useState<'all' | 'AI&DS-A' | 'AI&DS-B' | 'AI&DS-C'>('all');
 
   const pendingStudents = useMemo(
-    () => ecapDirectory.filter((s) => !s.faceOnboarded),
+    () =>
+      ecapDirectory.filter(
+        (s) => !s.faceOnboarded && (sectionFilter === 'all' || s.section === sectionFilter)
+      ),
+    [ecapDirectory, sectionFilter]
+  );
+  const totalPendingCount = useMemo(
+    () => ecapDirectory.filter((s) => !s.faceOnboarded).length,
     [ecapDirectory]
   );
-  const onboardedCount = ecapDirectory.length - pendingStudents.length;
+  const onboardedCount = ecapDirectory.length - totalPendingCount;
 
   const filteredDirectory = useMemo(() => {
     return ecapDirectory.filter((st) => {
+      if (sectionFilter !== 'all' && st.section !== sectionFilter) return false;
       if (filter === 'pending' && st.faceOnboarded) return false;
       if (filter === 'onboarded' && !st.faceOnboarded) return false;
       if (search.trim()) {
@@ -52,7 +61,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
       }
       return true;
     });
-  }, [ecapDirectory, filter, search]);
+  }, [ecapDirectory, filter, sectionFilter, search]);
 
   return (
     <div className="flex-1 min-h-[100dvh] w-full bg-surface-variant flex flex-col">
@@ -85,7 +94,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
           >
             <Icon name="person_add" className="text-[18px]" />
             <span>Onboard</span>
-            {pendingStudents.length > 0 && (
+            {totalPendingCount > 0 && (
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
                   pageTab === 'onboard'
@@ -93,7 +102,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                     : 'bg-warning-container text-warning'
                 }`}
               >
-                {pendingStudents.length}
+                {totalPendingCount}
               </span>
             )}
           </button>
@@ -217,7 +226,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
             <section className="flex flex-col gap-sm">
               <div className="flex items-center justify-between">
                 <h2 className="font-title text-title-lg text-on-surface">
-                  Pending face onboarding
+                  Pending face onboarding ({pendingStudents.length})
                 </h2>
                 <button
                   type="button"
@@ -226,6 +235,30 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                 >
                   Open directory
                 </button>
+              </div>
+
+              <div className="flex items-center gap-xs overflow-x-auto no-scrollbar">
+                {(
+                  [
+                    { id: 'all', label: 'All Sections' },
+                    { id: 'AI&DS-A', label: 'AI&DS-A' },
+                    { id: 'AI&DS-B', label: 'AI&DS-B' },
+                    { id: 'AI&DS-C', label: 'AI&DS-C' },
+                  ] as const
+                ).map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => setSectionFilter(sec.id)}
+                    className={`min-h-[34px] px-md py-1 rounded-full font-label text-label-sm whitespace-nowrap transition-colors ${
+                      sectionFilter === sec.id
+                        ? 'bg-primary text-on-primary'
+                        : 'bg-surface border border-outline text-on-surface-variant hover:bg-primary-container'
+                    }`}
+                  >
+                    {sec.label}
+                  </button>
+                ))}
               </div>
 
               {pendingStudents.length === 0 ? (
@@ -283,7 +316,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                   Student directory
                 </h1>
                 <p className="font-body text-body-sm text-on-surface-variant tabular-nums">
-                  {onboardedCount} verified · {pendingStudents.length} pending
+                  {onboardedCount} verified · {totalPendingCount} pending
                 </p>
               </div>
               {permissions.canOnboardStudent && (
@@ -316,9 +349,33 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
               <div className="flex items-center gap-xs overflow-x-auto no-scrollbar">
                 {(
                   [
+                    { id: 'all', label: 'All Sections' },
+                    { id: 'AI&DS-A', label: 'AI&DS-A (69)' },
+                    { id: 'AI&DS-B', label: 'AI&DS-B (70)' },
+                    { id: 'AI&DS-C', label: 'AI&DS-C (71)' },
+                  ] as const
+                ).map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => setSectionFilter(sec.id)}
+                    className={`min-h-[34px] px-md py-1 rounded-full font-label text-label-sm whitespace-nowrap transition-colors ${
+                      sectionFilter === sec.id
+                        ? 'bg-primary-blue text-on-primary'
+                        : 'bg-surface border border-outline text-on-surface-variant hover:bg-primary-container'
+                    }`}
+                  >
+                    {sec.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-xs overflow-x-auto no-scrollbar">
+                {(
+                  [
                     { id: 'all', label: `All (${ecapDirectory.length})` },
                     { id: 'onboarded', label: `Verified (${onboardedCount})` },
-                    { id: 'pending', label: `Pending (${pendingStudents.length})` },
+                    { id: 'pending', label: `Pending (${totalPendingCount})` },
                   ] as const
                 ).map((chip) => (
                   <button

@@ -83,14 +83,19 @@ interface AppStateContextValue extends AppState {
 const STORAGE_KEY = 'vignan_scams_mobile_state_v2';
 
 function mergeDirectoryWithSeeds(existing?: EcapStudentRecord[]): EcapStudentRecord[] {
-  const base = existing ? [...existing] : [];
-  const seen = new Set(base.map((s) => s.regNumber.toUpperCase()));
+  const realMap = new Map<string, EcapStudentRecord>();
   for (const seed of INITIAL_ECAP_DIRECTORY) {
-    if (!seen.has(seed.regNumber.toUpperCase())) {
-      base.push(seed);
+    realMap.set(seed.regNumber.toUpperCase(), seed);
+  }
+  if (existing) {
+    for (const item of existing) {
+      const key = item.regNumber.toUpperCase();
+      if (realMap.has(key)) {
+        realMap.set(key, item);
+      }
     }
   }
-  return base;
+  return Array.from(realMap.values());
 }
 
 const getInitialState = (): AppState => {
@@ -106,8 +111,18 @@ const getInitialState = (): AppState => {
           activeSessionId: parsed.activeSessionId ?? 'cs301',
           ecapDirectory: mergeDirectoryWithSeeds(parsed.ecapDirectory),
           onboardingScope: parsed.onboardingScope ?? INITIAL_SCOPE,
-          onboardingRegNumber: parsed.onboardingRegNumber ?? '22L31A0514',
-          selectedEcapStudent: parsed.selectedEcapStudent ?? INITIAL_ECAP_DIRECTORY[0],
+          onboardingRegNumber:
+            parsed.onboardingRegNumber &&
+            !parsed.onboardingRegNumber.startsWith('22L31A') &&
+            parsed.onboardingRegNumber !== '23L31A0409'
+              ? parsed.onboardingRegNumber
+              : '24L31A5414',
+          selectedEcapStudent:
+            parsed.selectedEcapStudent &&
+            !parsed.selectedEcapStudent.regNumber.startsWith('22L31A') &&
+            parsed.selectedEcapStudent.regNumber !== '23L31A0409'
+              ? parsed.selectedEcapStudent
+              : INITIAL_ECAP_DIRECTORY[0],
           notifications: parsed.notifications ?? INITIAL_NOTIFICATIONS,
           auditLogs: parsed.auditLogs ?? INITIAL_AUDIT_LOGS,
           settings: parsed.settings ?? INITIAL_SETTINGS,
@@ -125,7 +140,7 @@ const getInitialState = (): AppState => {
     activeSessionId: 'cs301',
     ecapDirectory: INITIAL_ECAP_DIRECTORY,
     onboardingScope: INITIAL_SCOPE,
-    onboardingRegNumber: '22L31A0514',
+    onboardingRegNumber: '24L31A5414',
     selectedEcapStudent: INITIAL_ECAP_DIRECTORY[0],
     notifications: INITIAL_NOTIFICATIONS,
     auditLogs: INITIAL_AUDIT_LOGS,
@@ -642,7 +657,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       activeSessionId: 'cs301',
       ecapDirectory: INITIAL_ECAP_DIRECTORY,
       onboardingScope: INITIAL_SCOPE,
-      onboardingRegNumber: '22L31A0514',
+      onboardingRegNumber: '24L31A5414',
       selectedEcapStudent: INITIAL_ECAP_DIRECTORY[0],
       notifications: INITIAL_NOTIFICATIONS,
       auditLogs: [resetAudit, ...INITIAL_AUDIT_LOGS],
