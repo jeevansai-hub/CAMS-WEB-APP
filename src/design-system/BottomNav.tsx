@@ -19,29 +19,29 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelectTab }) 
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-surface border-t border-outline shadow-[0_-2px_12px_rgba(18,48,71,0.06)] px-sm py-sm shrink-0"
+      className="sticky bottom-0 z-30 w-full mt-auto bg-surface/95 backdrop-blur-sm border-t border-outline shadow-[0_-2px_12px_rgba(18,48,71,0.06)] px-sm pt-sm pb-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0"
     >
       <ul className="grid grid-cols-4 items-center gap-xs">
         {NAV_ITEMS.map((item) => {
           const isActive = item.id === activeTab;
           return (
-            <li key={item.id}>
+            <li key={item.id} className="min-w-0">
               <button
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`w-full min-h-[54px] px-xs py-sm rounded-lg flex flex-col items-center justify-center gap-xs transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue ${
+                className={`w-full min-h-[54px] px-xs py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-blue ${
                   isActive
                     ? 'bg-primary-container text-primary-blue'
                     : 'text-on-surface-variant hover:bg-surface-variant'
                 }`}
               >
-                <Icon name={item.icon} className="text-[23px]" filled={isActive} />
+                <Icon name={item.icon} className="text-[22px] shrink-0" filled={isActive} />
                 <span
-                  className={`font-caption text-caption ${
+                  className={`font-caption text-[11px] leading-tight whitespace-nowrap truncate max-w-full ${
                     isActive
                       ? 'text-on-primary-container font-semibold'
-                      : 'text-on-surface-variant'
+                      : 'text-on-surface-variant font-medium'
                   }`}
                 >
                   {item.label}

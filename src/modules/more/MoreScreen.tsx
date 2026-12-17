@@ -62,7 +62,7 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
         initials={faculty.initials}
       />
 
-      <main className="flex-1 px-page-margin pt-20 pb-28 flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin py-lg flex flex-col gap-lg">
         {/* Identity & Role Summary */}
         <button
           type="button"

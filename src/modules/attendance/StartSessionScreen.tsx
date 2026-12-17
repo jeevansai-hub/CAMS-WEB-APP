@@ -41,7 +41,7 @@ export const StartSessionScreen: React.FC<StartSessionScreenProps> = ({
         initials={faculty.initials}
       />
 
-      <main className="flex-1 px-page-margin pt-20 pb-24 flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin py-lg flex flex-col gap-lg">
         {/* Page Heading */}
         <section aria-label="Session confirmation heading" className="flex flex-col gap-xs pt-xs">
           <h1 className="font-headline text-headline-lg text-on-surface">

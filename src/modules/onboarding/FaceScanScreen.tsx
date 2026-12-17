@@ -538,7 +538,7 @@ export const FaceScanScreen: React.FC = () => {
         onOpenHelp={() => navigate('onboarding-entry')}
       />
 
-      <main className="flex-1 px-page-margin pt-20 pb-12 flex flex-col gap-md">
+      <main className="flex-1 px-page-margin pt-lg pb-xl flex flex-col gap-md">
         <Stepper currentStep={3} />
 
         {/* Student Context & Live Single-Face Status */}

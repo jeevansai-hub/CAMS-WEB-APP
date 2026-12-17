@@ -17,7 +17,7 @@ export const MobileShell: React.FC<MobileShellProps> = ({
   return (
     <div className="min-h-[100dvh] w-full bg-surface-variant flex flex-col items-center">
       <div
-        className={`w-full max-w-md min-h-[100dvh] ${bgClass} text-on-surface flex flex-col overflow-x-hidden sm:border-x sm:border-outline/70 sm:shadow-[0_0_24px_rgba(18,48,71,0.05)]`}
+        className={`w-full max-w-md min-h-[100dvh] ${bgClass} text-on-surface flex flex-col overflow-x-clip sm:border-x sm:border-outline/70 sm:shadow-[0_0_24px_rgba(18,48,71,0.05)]`}
       >
         {children}
       </div>

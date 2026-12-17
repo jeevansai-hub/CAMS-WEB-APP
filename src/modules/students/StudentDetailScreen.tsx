@@ -60,7 +60,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
         initials={faculty.initials}
       />
 
-      <main className="flex-1 px-page-margin pt-20 pb-28 flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin py-lg flex flex-col gap-lg">
         {/* ECAP Student Record Summary */}
         <article className="bg-surface border border-outline rounded-lg p-lg shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex flex-col gap-md">
           <header className="flex items-start justify-between gap-sm pb-md border-b border-outline">

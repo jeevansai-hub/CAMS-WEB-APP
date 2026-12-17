@@ -18,7 +18,7 @@ export const OnboardingEntryScreen: React.FC = () => {
         onOpenHelp={() => setPolicyOpen(true)}
       />
 
-      <main className="flex-1 px-page-margin pt-20 pb-12 flex flex-col gap-lg">
+      <main className="flex-1 px-page-margin pt-lg pb-xl flex flex-col gap-lg">
         <Stepper currentStep={1} />
 
         {/* Abstract Registration Card, Shield & Camera Illustration */}
