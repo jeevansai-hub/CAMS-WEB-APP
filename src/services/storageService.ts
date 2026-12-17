@@ -120,7 +120,7 @@ const presignCache = new Map<string, PresignUploadItem>();
 
 export async function prefetchOnboardingPresign(
   items: Array<{ key: string; contentType: string }>,
-  expiresIn = 900
+  expiresIn = 604800
 ): Promise<Map<string, PresignUploadItem>> {
   const missing = items.filter((it) => !presignCache.has(it.key));
   if (missing.length > 0) {

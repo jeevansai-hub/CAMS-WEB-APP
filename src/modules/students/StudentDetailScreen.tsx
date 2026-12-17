@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { TopAppBar } from '@/design-system/TopAppBar';
 import { BottomNav } from '@/design-system/BottomNav';
 import { Badge } from '@/design-system/Badge';
@@ -23,9 +23,38 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
   const [refreshingMl, setRefreshingMl] = useState(false);
 
   const student = selectedEcapStudent;
-  if (!student) return null;
+  const extraction = student?.faceExtraction;
 
-  const extraction = student.faceExtraction;
+  useEffect(() => {
+    if (!extraction) return;
+    const keys: string[] = [];
+    for (const f of extraction.frames) {
+      if (f.r2Key || f.storageProvider === 'r2' || extraction.storageProvider === 'r2') {
+        keys.push(f.r2Key || f.storagePath);
+      }
+    }
+    if (extraction.previousVersions) {
+      for (const ver of extraction.previousVersions) {
+        for (const vf of ver.frames) {
+          if (vf.r2Key || vf.storageProvider === 'r2' || ver.storageProvider === 'r2') {
+            keys.push(vf.r2Key || vf.storagePath);
+          }
+        }
+      }
+    }
+    if (keys.length === 0) return;
+    let active = true;
+    void getPresignedReadUrls(keys, 604800).then((fresh) => {
+      if (active && Object.keys(fresh).length > 0) {
+        setMlUrls(fresh);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [extraction]);
+
+  if (!student) return null;
 
   const handleRefreshPresignedUrls = async () => {
     if (!extraction || refreshingMl) return;
@@ -323,14 +352,17 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                         {ver.folderPath}/
                       </span>
                       <div className="flex items-center gap-xs pt-xs">
-                        {ver.frames.map((vf) => (
-                          <img
-                            key={vf.angle}
-                            src={vf.presignedGetUrl ?? vf.storageUrl ?? vf.dataUrl}
-                            alt={`v${ver.version} ${vf.label}`}
-                            className="w-10 h-10 rounded-sm object-cover border border-outline"
-                          />
-                        ))}
+                        {ver.frames.map((vf) => {
+                          const vfKey = vf.r2Key || vf.storagePath;
+                          return (
+                            <img
+                              key={vf.angle}
+                              src={mlUrls[vfKey] ?? vf.presignedGetUrl ?? vf.storageUrl ?? vf.dataUrl}
+                              alt={`v${ver.version} ${vf.label}`}
+                              className="w-10 h-10 rounded-sm object-cover border border-outline"
+                            />
+                          );
+                        })}
                       </div>
                     </article>
                   ))}

@@ -129,6 +129,8 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
         accessKeyId: config.accessKeyId,
         secretAccessKey: config.secretAccessKey,
       },
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
     });
 
     if (body.action === 'upload-batch') {
@@ -138,8 +140,8 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
         return;
       }
 
-      const uploadExpiresIn = 300; // 5 minutes for direct browser PUT
-      const readExpiresIn = Math.min(Math.max(Number(body.expiresIn) || 900, 60), 604800);
+      const uploadExpiresIn = 900; // 15 minutes for direct browser PUT
+      const readExpiresIn = Math.min(Math.max(Number(body.expiresIn) || 604800, 60), 604800);
 
       const signedItems = await Promise.all(
         items.map(async (item) => {
