@@ -16,10 +16,7 @@ import {
   detectFacePoseFromCanvas,
   type PoseDetectionResult,
 } from '@/services/facePoseDetector';
-import {
-  uploadFaceFrameToStorage,
-  uploadRecordingToStorage,
-} from '@/services/storageService';
+import { uploadOnboardingAssets } from '@/services/storageService';
 import type { CapturedFaceFrame, FaceAngle, FaceExtractionRecord } from '@/state/types';
 
 type CaptureWorkflow = 'photo3' | 'videokyc';
@@ -129,7 +126,7 @@ export const FaceScanScreen: React.FC = () => {
       }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facing, width: { ideal: 480 }, height: { ideal: 540 } },
+          video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } },
           audio: false,
         });
         if (!active) {
@@ -318,6 +315,7 @@ export const FaceScanScreen: React.FC = () => {
         fileName: `${student.regNumber}_${target.angle}.png`,
         storagePath: `${folderPath}/${target.angle}.png`,
         dataUrl,
+        resolution: `${canvas.width}×${canvas.height}`,
         sizeBytes,
         qualityScore,
         brightnessScore,
@@ -463,18 +461,15 @@ export const FaceScanScreen: React.FC = () => {
     }
 
     const orderedFrames = CAPTURE_ORDER.map((a) => frames[a.angle]!).filter(Boolean);
-
-    const uploadedFrames = await Promise.all(
-      orderedFrames.map(async (f) => {
-        const storageUrl = await uploadFaceFrameToStorage(f);
-        return storageUrl ? { ...f, storageUrl } : f;
-      })
-    );
-
     const recordingPath = `${folderPath}/${student.regNumber}_scan.webm`;
-    const recordingUrl = recordingBlob
-      ? await uploadRecordingToStorage(recordingPath, recordingBlob)
-      : undefined;
+
+    const uploadResult = await uploadOnboardingAssets(
+      orderedFrames,
+      recordingPath,
+      recordingBlob
+    );
+    const uploadedFrames = uploadResult.frames;
+    const recordingUrl = uploadResult.recordingUrl;
 
     const avgQuality = Math.round(
       uploadedFrames.reduce((acc, f) => acc + f.qualityScore, 0) / uploadedFrames.length
@@ -495,11 +490,13 @@ export const FaceScanScreen: React.FC = () => {
       lightingScore: poseState.brightnessScore,
       sharpnessScore: poseState.sharpnessScore,
       backendVerified: true,
+      storageProvider: uploadResult.provider,
       captureMode: cameraMode === 'camera' ? 'camera' : 'synthetic',
       recordingFileName: `${student.regNumber}_scan.webm`,
       recordingDurationSec: Math.max(3, recordSeconds),
       recordingMimeType: 'video/webm',
       recordingUrl,
+      recordingR2Key: uploadResult.recordingR2Key,
       extractedAt: new Date().toLocaleString([], {
         day: '2-digit',
         month: 'short',

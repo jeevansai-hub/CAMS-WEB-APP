@@ -141,7 +141,24 @@ export async function saveSessionToFirestore(session: ClassSession): Promise<voi
 
 export async function saveStudentToFirestore(student: EcapStudentRecord): Promise<void> {
   try {
-    await setDoc(doc(firestoreDb, 'students', student.regNumber), student);
+    // Strip heavy base64 dataUrl payloads before writing to Firestore so
+    // uncompressed 720p/1080p PNGs never exceed Firestore's 1 MiB document limit.
+    const sanitizedStudent: EcapStudentRecord = student.faceExtraction
+      ? {
+          ...student,
+          faceExtraction: {
+            ...student.faceExtraction,
+            frames: student.faceExtraction.frames.map((frame) =>
+              frame.storageUrl || frame.r2Key
+                ? { ...frame, dataUrl: '' }
+                : frame.sizeBytes > 250_000
+                  ? { ...frame, dataUrl: '' }
+                  : frame
+            ),
+          },
+        }
+      : student;
+    await setDoc(doc(firestoreDb, 'students', student.regNumber), sanitizedStudent);
   } catch {
     // Offline/rules fallback handled by local state
   }

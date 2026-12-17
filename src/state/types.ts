@@ -65,6 +65,10 @@ export interface CapturedFaceFrame {
   storagePath: string;
   dataUrl: string;
   storageUrl?: string;
+  r2Key?: string;
+  presignedGetUrl?: string;
+  storageProvider?: 'r2' | 'firebase' | 'local';
+  resolution?: string;
   sizeBytes: number;
   qualityScore: number;
   brightnessScore: number;
@@ -80,11 +84,13 @@ export interface FaceExtractionRecord {
   lightingScore?: number;
   sharpnessScore?: number;
   backendVerified?: boolean;
+  storageProvider?: 'r2' | 'firebase' | 'local';
   captureMode: 'camera' | 'synthetic';
   recordingFileName: string;
   recordingDurationSec: number;
   recordingMimeType: string;
   recordingUrl?: string;
+  recordingR2Key?: string;
   extractedAt: string;
   frames: CapturedFaceFrame[];
 }

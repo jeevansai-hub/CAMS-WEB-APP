@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { TopAppBar } from '@/design-system/TopAppBar';
 import { BottomNav } from '@/design-system/BottomNav';
 import { Badge } from '@/design-system/Badge';
@@ -6,6 +6,7 @@ import { Icon } from '@/design-system/Icon';
 import { useAppState } from '@/state/AppStateContext';
 import { useRouter } from '@/app/router';
 import { downloadDataUrl } from '@/services/faceCaptureUtils';
+import { getPresignedReadUrls } from '@/services/storageService';
 
 interface StudentDetailScreenProps {
   onOpenNotifications: () => void;
@@ -18,11 +19,24 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
 }) => {
   const { faculty, selectedEcapStudent, permissions, unreadCount } = useAppState();
   const { navigate, goBack, switchTab, activeTab } = useRouter();
+  const [mlUrls, setMlUrls] = useState<Record<string, string>>({});
+  const [refreshingMl, setRefreshingMl] = useState(false);
 
   const student = selectedEcapStudent;
   if (!student) return null;
 
   const extraction = student.faceExtraction;
+
+  const handleRefreshPresignedUrls = async () => {
+    if (!extraction || refreshingMl) return;
+    setRefreshingMl(true);
+    const keys = extraction.frames.map((f) => f.r2Key || f.storagePath);
+    const fresh = await getPresignedReadUrls(keys, 900);
+    if (Object.keys(fresh).length > 0) {
+      setMlUrls(fresh);
+    }
+    setRefreshingMl(false);
+  };
 
   const handleDownloadAllPngs = () => {
     if (!extraction) return;
@@ -128,33 +142,40 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
               </div>
 
               <div className="grid grid-cols-3 gap-sm">
-                {extraction.frames.map((frame) => (
-                  <article
-                    key={frame.angle}
-                    className="bg-surface border border-outline rounded-lg p-xs shadow-[0_2px_10px_rgba(18,48,71,0.05)] flex flex-col gap-xs"
-                  >
-                    <img
-                      src={frame.storageUrl ?? frame.dataUrl}
-                      alt={frame.label}
-                      className="w-full aspect-[8/9] object-cover rounded-sm border border-outline/60"
-                    />
-                    <span className="font-label text-[12px] text-on-surface truncate">
-                      {frame.label}
-                    </span>
-                    <span className="font-caption text-[11px] text-on-surface-variant tabular-nums">
-                      Q: {frame.qualityScore}% · {(frame.sizeBytes / 1024).toFixed(1)} KB
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        downloadDataUrl(frame.storageUrl ?? frame.dataUrl, frame.fileName)
-                      }
-                      className="min-h-[36px] w-full rounded-sm bg-surface-variant border border-outline font-caption text-[11px] text-primary hover:bg-primary-container"
+                {extraction.frames.map((frame) => {
+                  const frameKey = frame.r2Key || frame.storagePath;
+                  const resolvedSrc =
+                    mlUrls[frameKey] ??
+                    frame.presignedGetUrl ??
+                    frame.storageUrl ??
+                    frame.dataUrl;
+                  return (
+                    <article
+                      key={frame.angle}
+                      className="bg-surface border border-outline rounded-lg p-xs shadow-[0_2px_10px_rgba(18,48,71,0.05)] flex flex-col gap-xs"
                     >
-                      Download PNG
-                    </button>
-                  </article>
-                ))}
+                      <img
+                        src={resolvedSrc}
+                        alt={frame.label}
+                        className="w-full aspect-[8/9] object-cover rounded-sm border border-outline/60"
+                      />
+                      <span className="font-label text-[12px] text-on-surface truncate">
+                        {frame.label}
+                      </span>
+                      <span className="font-caption text-[11px] text-on-surface-variant tabular-nums">
+                        {frame.resolution ?? 'Lossless PNG'} · Q:{frame.qualityScore}% ·{' '}
+                        {(frame.sizeBytes / 1024).toFixed(0)} KB
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => downloadDataUrl(resolvedSrc, frame.fileName)}
+                        className="min-h-[36px] w-full rounded-sm bg-surface-variant border border-outline font-caption text-[11px] text-primary hover:bg-primary-container"
+                      >
+                        Download PNG
+                      </button>
+                    </article>
+                  );
+                })}
               </div>
             </section>
 
@@ -190,6 +211,28 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                 </div>
 
                 <dl className="flex flex-col gap-xs pt-xs border-t border-outline">
+                  <div className="flex items-center justify-between gap-sm">
+                    <dt className="font-caption text-caption text-on-surface-variant">
+                      Object storage backend
+                    </dt>
+                    <dd className="flex items-center gap-xs">
+                      <span className="font-label text-label-sm text-primary uppercase">
+                        {extraction.storageProvider === 'r2'
+                          ? 'Cloudflare R2 (Presigned)'
+                          : extraction.storageProvider === 'firebase'
+                            ? 'Firebase Storage'
+                            : 'Local / Firestore'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRefreshPresignedUrls}
+                        disabled={refreshingMl}
+                        className="px-xs py-1 rounded-sm bg-primary-container text-primary font-caption text-[11px] hover:bg-primary/15 disabled:opacity-50"
+                      >
+                        {refreshingMl ? 'Signing…' : 'Refresh ML URLs'}
+                      </button>
+                    </dd>
+                  </div>
                   <div className="flex items-center justify-between gap-sm">
                     <dt className="font-caption text-caption text-on-surface-variant">
                       Single-face &amp; identity match
