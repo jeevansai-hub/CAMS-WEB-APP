@@ -219,7 +219,7 @@ function buildPoseDecision(params: {
     };
   }
 
-  if (sharpnessScore < 24) {
+  if (sharpnessScore < 18) {
     return {
       isAligned: false,
       isProperFace: false,
@@ -517,17 +517,25 @@ export async function detectFacePoseFromCanvas(
     };
   }
 
-  const peakThreshold = Math.max(4, Math.floor(sampledPoints * 0.025));
+  const peakThreshold = Math.max(4, Math.floor(sampledPoints * 0.03));
   let clusters = 0;
+  let activeRun = 0;
+  let gapRun = 0;
   let inCluster = false;
   for (let c = 0; c < cols; c++) {
     if (colSkinCounts[c] >= peakThreshold) {
-      if (!inCluster) {
+      activeRun++;
+      gapRun = 0;
+      if (!inCluster && activeRun >= 2) {
         clusters++;
         inCluster = true;
       }
-    } else if (colSkinCounts[c] <= 1) {
-      inCluster = false;
+    } else if (colSkinCounts[c] <= Math.max(1, Math.floor(peakThreshold * 0.25))) {
+      activeRun = 0;
+      gapRun++;
+      if (gapRun >= 2) {
+        inCluster = false;
+      }
     }
   }
   const faceCount = Math.max(1, clusters);
@@ -536,9 +544,9 @@ export async function detectFacePoseFromCanvas(
   const centerShiftX = (centroidX - w / 2) / (w / 2);
   const symmetryDiff = (rightEnergy - leftEnergy) / totalWeight;
   const yawOffset = Math.max(-1, Math.min(1, symmetryDiff * 1.45 + centerShiftX * 0.55));
-  const isCentered = Math.abs(centerShiftX) <= 0.24;
+  const isCentered = Math.abs(centerShiftX) <= 0.28;
   const detectedAngle: FaceAngle =
-    yawOffset < -0.11 ? 'left' : yawOffset > 0.11 ? 'right' : 'front';
+    yawOffset < -0.09 ? 'left' : yawOffset > 0.09 ? 'right' : 'front';
 
   const liveSignature = computeFaceSignature(ctx, w, h);
   const identitySimilarity = referenceSignature

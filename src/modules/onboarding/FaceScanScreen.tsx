@@ -345,19 +345,24 @@ export const FaceScanScreen: React.FC = () => {
     ]
   );
 
-  // Strict Pose-Locked Auto-Capture: ONLY runs when a proper single face is aligned
-  // and passes all lighting, sharpness, and identity checks.
+  // Strict Pose-Locked Auto-Capture: advances smoothly while aligned and decays
+  // gently on brief micro-jitter; resets immediately on hard violations.
   useEffect(() => {
     if (
       !autoTake ||
       workflow !== 'photo3' ||
       cameraMode !== 'camera' ||
       allCaptured ||
-      isHardBlocked ||
-      !poseState.isProperFace ||
-      !poseState.isAligned ||
-      poseState.faceCount !== 1 ||
       frames[currentTarget.angle]
+    ) {
+      setHoldProgress(0);
+      return;
+    }
+
+    if (
+      isHardBlocked ||
+      poseState.faceCount !== 1 ||
+      poseState.violation === 'NO_FACE'
     ) {
       setHoldProgress(0);
       return;
@@ -365,10 +370,12 @@ export const FaceScanScreen: React.FC = () => {
 
     const stepTimer = window.setInterval(() => {
       setHoldProgress((prev) => {
-        if (prev >= 100) return 100;
-        return Math.min(100, prev + 25);
+        if (poseState.isProperFace && poseState.isAligned) {
+          return Math.min(100, prev + 20);
+        }
+        return Math.max(0, prev - 15);
       });
-    }, 250);
+    }, 160);
 
     return () => window.clearInterval(stepTimer);
   }, [
@@ -380,6 +387,7 @@ export const FaceScanScreen: React.FC = () => {
     poseState.isProperFace,
     poseState.isAligned,
     poseState.faceCount,
+    poseState.violation,
     frames,
     currentTarget.angle,
   ]);
@@ -442,6 +450,32 @@ export const FaceScanScreen: React.FC = () => {
     CAPTURE_ORDER.forEach((a, idx) => {
       if (!frames[a.angle]) captureAngle(idx, true);
     });
+  };
+
+  const handleRemoveFrame = (angle: FaceAngle, idx: number) => {
+    setHoldProgress(0);
+    setKycRunning(false);
+    setFrames((prev) => {
+      const next = { ...prev };
+      delete next[angle];
+      if (Object.keys(next).length === 0) {
+        referenceSignatureRef.current = null;
+        setIdentityScores([]);
+      }
+      return next;
+    });
+    setActiveAngleIdx(idx);
+  };
+
+  const handleRecaptureAll = () => {
+    setHoldProgress(0);
+    setKycRunning(false);
+    setKycStep(0);
+    referenceSignatureRef.current = null;
+    setIdentityScores([]);
+    setFrames({});
+    setActiveAngleIdx(0);
+    setLastCapturedBanner(null);
   };
 
   const handleSaveAndComplete = async () => {
@@ -840,33 +874,46 @@ export const FaceScanScreen: React.FC = () => {
               const captured = frames[item.angle];
               const isSelected = activeAngleIdx === idx && !allCaptured;
               return (
-                <button
-                  key={item.angle}
-                  type="button"
-                  onClick={() => setActiveAngleIdx(idx)}
-                  className={`rounded-md border p-xs flex flex-col items-center gap-xs transition-colors ${
-                    captured
-                      ? 'border-success bg-success-container/40'
-                      : isSelected
-                      ? 'border-primary-blue bg-primary-container/50'
-                      : 'border-outline bg-surface-variant'
-                  }`}
-                >
-                  {captured ? (
-                    <img
-                      src={captured.dataUrl}
-                      alt={item.label}
-                      className="w-full aspect-square object-cover rounded-sm"
-                    />
-                  ) : (
-                    <div className="w-full aspect-square rounded-sm bg-surface flex items-center justify-center border border-dashed border-muted-blue">
-                      <Icon name="add_a_photo" className="text-[20px] text-primary" />
-                    </div>
+                <div key={item.angle} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setActiveAngleIdx(idx)}
+                    className={`w-full rounded-md border p-xs flex flex-col items-center gap-xs transition-colors ${
+                      captured
+                        ? 'border-success bg-success-container/40'
+                        : isSelected
+                        ? 'border-primary-blue bg-primary-container/50'
+                        : 'border-outline bg-surface-variant'
+                    }`}
+                  >
+                    {captured ? (
+                      <img
+                        src={captured.dataUrl}
+                        alt={item.label}
+                        className="w-full aspect-square object-cover rounded-sm"
+                      />
+                    ) : (
+                      <div className="w-full aspect-square rounded-sm bg-surface flex items-center justify-center border border-dashed border-muted-blue">
+                        <Icon name="add_a_photo" className="text-[20px] text-primary" />
+                      </div>
+                    )}
+                    <span className="font-caption text-[11px] text-on-surface truncate w-full text-center">
+                      {captured ? `${item.label.split(' ')[0]} ✓` : item.label.split(' ')[0]}
+                    </span>
+                  </button>
+
+                  {captured && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveFrame(item.angle, idx)}
+                      aria-label={`Remove or retake ${item.label}`}
+                      title={`Remove ${item.label} to retake`}
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-surface border border-outline text-error hover:bg-error-container shadow-sm flex items-center justify-center z-10 transition-colors"
+                    >
+                      <Icon name="close" className="text-[13px]" />
+                    </button>
                   )}
-                  <span className="font-caption text-[11px] text-on-surface truncate w-full text-center">
-                    {captured ? `${item.label.split(' ')[0]} ✓` : item.label.split(' ')[0]}
-                  </span>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -953,6 +1000,17 @@ export const FaceScanScreen: React.FC = () => {
                   ? 'Uploading PNGs & verifying…'
                   : 'Extract & save 3 PNGs to Cloud'}
               </span>
+            </button>
+          )}
+
+          {capturedCount > 0 && (
+            <button
+              type="button"
+              onClick={handleRecaptureAll}
+              className="w-full min-h-[44px] px-xl bg-primary-container/70 border border-outline text-primary rounded-lg font-label text-label-md inline-flex items-center justify-center gap-xs hover:bg-primary-container transition-colors"
+            >
+              <Icon name="refresh" className="text-[18px]" />
+              <span>Recapture all 3 angles</span>
             </button>
           )}
 
