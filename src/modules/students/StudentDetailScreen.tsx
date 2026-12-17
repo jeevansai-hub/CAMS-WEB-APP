@@ -205,8 +205,19 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                     </span>
                   </div>
                   <div className="pl-4 flex items-center justify-between gap-sm text-success">
-                    <span>└── extraction_metadata.json</span>
-                    <span>Synced</span>
+                    <span className="truncate">└── extraction_metadata.json</span>
+                    {extraction.metadataUrl ? (
+                      <a
+                        href={extraction.metadataUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-primary underline shrink-0"
+                      >
+                        View JSON
+                      </a>
+                    ) : (
+                      <span>Synced</span>
+                    )}
                   </div>
                 </div>
 

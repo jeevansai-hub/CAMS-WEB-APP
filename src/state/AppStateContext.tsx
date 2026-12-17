@@ -82,6 +82,17 @@ interface AppStateContextValue extends AppState {
 
 const STORAGE_KEY = 'vignan_scams_mobile_state_v2';
 
+function mergeDirectoryWithSeeds(existing?: EcapStudentRecord[]): EcapStudentRecord[] {
+  const base = existing ? [...existing] : [];
+  const seen = new Set(base.map((s) => s.regNumber.toUpperCase()));
+  for (const seed of INITIAL_ECAP_DIRECTORY) {
+    if (!seen.has(seed.regNumber.toUpperCase())) {
+      base.push(seed);
+    }
+  }
+  return base;
+}
+
 const getInitialState = (): AppState => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -93,7 +104,7 @@ const getInitialState = (): AppState => {
           faculty: parsed.faculty,
           sessions: parsed.sessions,
           activeSessionId: parsed.activeSessionId ?? 'cs301',
-          ecapDirectory: parsed.ecapDirectory ?? INITIAL_ECAP_DIRECTORY,
+          ecapDirectory: mergeDirectoryWithSeeds(parsed.ecapDirectory),
           onboardingScope: parsed.onboardingScope ?? INITIAL_SCOPE,
           onboardingRegNumber: parsed.onboardingRegNumber ?? '22L31A0514',
           selectedEcapStudent: parsed.selectedEcapStudent ?? INITIAL_ECAP_DIRECTORY[0],
@@ -164,7 +175,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const unsubStudents = subscribeToStudents(
       (ecapDirectory) => {
         if (!active) return;
-        setState((prev) => ({ ...prev, ecapDirectory, firestoreConnected: true }));
+        setState((prev) => ({
+          ...prev,
+          ecapDirectory: mergeDirectoryWithSeeds(ecapDirectory),
+          firestoreConnected: true,
+        }));
       },
       () => {}
     );

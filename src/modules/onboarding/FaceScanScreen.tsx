@@ -256,9 +256,27 @@ export const FaceScanScreen: React.FC = () => {
       }
 
       const target = CAPTURE_ORDER[angleIdx];
+      if (cameraMode === 'camera' && poseState.faceDetected && poseState.detectedAngle !== target.angle) {
+        setPoseState((prev) => ({
+          ...prev,
+          violation: 'WRONG_ANGLE',
+          canCapture: false,
+          isAligned: false,
+          popupAlert: `Wrong head angle (${poseState.detectedAngle}) — turn ${target.angle} for ${target.label}`,
+          guidanceText: `Turn your head toward ${target.label} to avoid duplicate frames`,
+          directionIcon: target.angle === 'left' ? 'arrow_back' : target.angle === 'right' ? 'arrow_forward' : 'center_focus_strong',
+        }));
+        return;
+      }
+
       const canvas = document.createElement('canvas');
-      canvas.width = 320;
-      canvas.height = 360;
+      if (cameraMode === 'camera' && videoRef.current && videoRef.current.readyState >= 2) {
+        canvas.width = videoRef.current.videoWidth || 1280;
+        canvas.height = videoRef.current.videoHeight || 720;
+      } else {
+        canvas.width = 640;
+        canvas.height = 720;
+      }
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
 
@@ -274,6 +292,29 @@ export const FaceScanScreen: React.FC = () => {
       }
 
       const sig = computeFaceSignature(ctx, canvas.width, canvas.height);
+      if (cameraMode === 'camera' && poseState.faceDetected) {
+        const duplicateSlot = CAPTURE_ORDER.find((other) => {
+          if (other.angle === target.angle) return false;
+          const prevFrame = frames[other.angle];
+          if (!prevFrame || prevFrame.yawOffset === undefined) return false;
+          return (
+            Math.abs(prevFrame.yawOffset - poseState.yawOffset) < 0.04 &&
+            prevFrame.detectedAngle === poseState.detectedAngle
+          );
+        });
+        if (duplicateSlot) {
+          setPoseState((prev) => ({
+            ...prev,
+            violation: 'WRONG_ANGLE',
+            canCapture: false,
+            isAligned: false,
+            popupAlert: `Duplicate angle blocked — ${duplicateSlot.label} already used this orientation`,
+            guidanceText: `Move head distinctly to ${target.label} before capturing`,
+            directionIcon: 'warning',
+          }));
+          return;
+        }
+      }
       if (!referenceSignatureRef.current) {
         referenceSignatureRef.current = sig;
         setIdentityScores([100]);
@@ -316,6 +357,8 @@ export const FaceScanScreen: React.FC = () => {
         storagePath: `${folderPath}/${target.angle}.png`,
         dataUrl,
         resolution: `${canvas.width}×${canvas.height}`,
+        detectedAngle: target.angle,
+        yawOffset: Number(poseState.yawOffset.toFixed(3)),
         sizeBytes,
         qualityScore,
         brightnessScore,
@@ -496,11 +539,44 @@ export const FaceScanScreen: React.FC = () => {
 
     const orderedFrames = CAPTURE_ORDER.map((a) => frames[a.angle]!).filter(Boolean);
     const recordingPath = `${folderPath}/${student.regNumber}_scan.webm`;
+    const metadataPath = `${folderPath}/extraction_metadata.json`;
+    const embeddingHash = `EMB-${student.regNumber}-${Date.now().toString(36).toUpperCase()}`;
+
+    const metadataJson = {
+      schemaVersion: '1.0',
+      student: {
+        regNumber: student.regNumber,
+        name: student.name,
+        department: student.department ?? 'AIDS',
+        program: student.program,
+        batch: student.batch,
+        yearSemester: student.yearSemester,
+        section: student.section,
+      },
+      folderPath,
+      embeddingHash,
+      extractedAt: new Date().toISOString(),
+      frames: orderedFrames.map((f) => ({
+        angle: f.angle,
+        label: f.label,
+        fileName: f.fileName,
+        storagePath: f.storagePath,
+        resolution: f.resolution,
+        detectedAngle: f.detectedAngle ?? f.angle,
+        yawOffset: f.yawOffset ?? 0,
+        sizeBytes: f.sizeBytes,
+        qualityScore: f.qualityScore,
+        brightnessScore: f.brightnessScore,
+        capturedAt: f.capturedAt,
+      })),
+    };
 
     const uploadResult = await uploadOnboardingAssets(
       orderedFrames,
       recordingPath,
-      recordingBlob
+      recordingBlob,
+      metadataPath,
+      metadataJson
     );
     const uploadedFrames = uploadResult.frames;
     const recordingUrl = uploadResult.recordingUrl;
@@ -517,7 +593,7 @@ export const FaceScanScreen: React.FC = () => {
 
     const extraction: FaceExtractionRecord = {
       folderPath,
-      embeddingHash: `EMB-${student.regNumber}-${Date.now().toString(36).toUpperCase()}`,
+      embeddingHash,
       livenessScore: avgQuality,
       singleFaceVerified: true,
       identityConsistencyScore: avgIdentity,
@@ -531,6 +607,8 @@ export const FaceScanScreen: React.FC = () => {
       recordingMimeType: 'video/webm',
       recordingUrl,
       recordingR2Key: uploadResult.recordingR2Key,
+      metadataUrl: uploadResult.metadataUrl,
+      metadataR2Key: uploadResult.metadataR2Key,
       extractedAt: new Date().toLocaleString([], {
         day: '2-digit',
         month: 'short',

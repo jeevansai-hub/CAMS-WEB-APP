@@ -148,6 +148,7 @@ export const AcademicScopeScreen: React.FC = () => {
               >
                 <option value="">All assigned semesters</option>
                 <option value="IV-VII">IV Year · Semester VII</option>
+                <option value="III-VI">III Year · Semester VI</option>
                 <option value="III-V">III Year · Semester V</option>
                 <option value="II-III">II Year · Semester III</option>
                 <option value="I-I">I Year · Semester I</option>
@@ -169,6 +170,8 @@ export const AcademicScopeScreen: React.FC = () => {
                 className="min-h-[44px] w-full px-md py-sm bg-surface border border-outline rounded-md font-body text-body-md text-on-surface focus:border-primary-blue focus:ring-2 focus:ring-primary-container focus:outline-none"
               >
                 <option value="">All assigned sections</option>
+                <option value="AI&DS-A">Section AI&amp;DS-A</option>
+                <option value="AI&DS-B">Section AI&amp;DS-B</option>
                 <option value="CSE-A">Section CSE-A</option>
                 <option value="CSE-B">Section CSE-B</option>
                 <option value="CSE-C">Section CSE-C</option>

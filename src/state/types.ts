@@ -69,6 +69,8 @@ export interface CapturedFaceFrame {
   presignedGetUrl?: string;
   storageProvider?: 'r2' | 'firebase' | 'local';
   resolution?: string;
+  detectedAngle?: FaceAngle;
+  yawOffset?: number;
   sizeBytes: number;
   qualityScore: number;
   brightnessScore: number;
@@ -91,6 +93,8 @@ export interface FaceExtractionRecord {
   recordingMimeType: string;
   recordingUrl?: string;
   recordingR2Key?: string;
+  metadataUrl?: string;
+  metadataR2Key?: string;
   extractedAt: string;
   frames: CapturedFaceFrame[];
 }

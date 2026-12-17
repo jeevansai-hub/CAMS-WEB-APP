@@ -6,10 +6,29 @@ import { useAppState } from '@/state/AppStateContext';
 import { useRouter } from '@/app/router';
 
 export const RegNumberEntryScreen: React.FC = () => {
-  const { onboardingScope, onboardingRegNumber, lookupEcapStudent } = useAppState();
+  const {
+    onboardingScope,
+    onboardingRegNumber,
+    ecapDirectory,
+    lookupEcapStudent,
+  } = useAppState();
   const { navigate, goBack } = useRouter();
 
-  const [regNumber, setRegNumber] = useState(onboardingRegNumber || '22L31A0514');
+  const normalizedScopeBatch = onboardingScope.batch.replace('-', '–');
+  const scopedStudents = ecapDirectory.filter((s) => {
+    const deptMatch = !onboardingScope.department || s.department === onboardingScope.department;
+    const batchMatch =
+      !onboardingScope.batch ||
+      s.batch === normalizedScopeBatch ||
+      s.batch === onboardingScope.batch;
+    const secMatch = !onboardingScope.section || s.section === onboardingScope.section;
+    return deptMatch && batchMatch && secMatch;
+  });
+  const displayStudents = scopedStudents.length > 0 ? scopedStudents : ecapDirectory;
+
+  const [regNumber, setRegNumber] = useState(
+    onboardingRegNumber || displayStudents[0]?.regNumber || '24L31A5414'
+  );
   const [errorMsg, setErrorMsg] = useState('');
 
   const validateRegNumber = (val: string) => {
@@ -136,6 +155,72 @@ export const RegNumberEntryScreen: React.FC = () => {
             <span>Fetch from ECAP</span>
           </button>
         </form>
+
+        {/* Predefined Students in Scope (1-Tap Scan & Individual Dashboard) */}
+        <section aria-label="Predefined students in scope" className="flex flex-col gap-sm">
+          <div className="flex items-center justify-between gap-sm">
+            <h2 className="font-title text-title-md text-on-surface">
+              Students in selected scope
+            </h2>
+            <span className="font-caption text-caption text-primary tabular-nums">
+              {displayStudents.length} records
+            </span>
+          </div>
+          <div className="flex flex-col gap-xs">
+            {displayStudents.map((s) => (
+              <article
+                key={s.regNumber}
+                className="bg-surface border border-outline rounded-lg px-md py-sm shadow-[0_1px_6px_rgba(18,48,71,0.05)] flex items-center justify-between gap-sm"
+              >
+                <div className="min-w-0 flex flex-col gap-0.5">
+                  <div className="flex items-center gap-xs flex-wrap">
+                    <span className="font-mono text-[12px] font-semibold text-primary tabular-nums">
+                      {s.regNumber}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-sm font-caption text-[10px] font-medium ${
+                        s.faceOnboarded
+                          ? 'bg-success-container text-success'
+                          : 'bg-warning-container text-warning'
+                      }`}
+                    >
+                      {s.faceOnboarded ? 'Scanned' : 'Pending Scan'}
+                    </span>
+                  </div>
+                  <p className="font-label text-label-md text-on-surface truncate">{s.name}</p>
+                  <p className="font-caption text-[11px] text-on-surface-variant truncate">
+                    {s.program} · {s.yearSemester} · {s.batch}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-xs shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      lookupEcapStudent(s.regNumber);
+                      navigate('student-detail');
+                    }}
+                    className="min-h-[36px] px-sm rounded-md border border-outline bg-surface-variant text-on-surface font-caption text-[11px] font-medium hover:bg-primary-container transition-colors"
+                  >
+                    Dashboard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegNumber(s.regNumber);
+                      lookupEcapStudent(s.regNumber);
+                      navigate('ecap-loading');
+                    }}
+                    className="min-h-[36px] px-sm rounded-md bg-primary text-on-primary font-caption text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-95 transition-opacity"
+                  >
+                    <Icon name="face" className="text-[14px]" />
+                    <span>Scan</span>
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
 
         {/* ECAP Explanation Card */}
         <section

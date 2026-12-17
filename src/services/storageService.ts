@@ -124,11 +124,15 @@ export async function uploadRecordingToStorage(
 export async function uploadOnboardingAssets(
   frames: CapturedFaceFrame[],
   recordingPath?: string,
-  recordingBlob?: Blob | null
+  recordingBlob?: Blob | null,
+  metadataPath?: string,
+  metadataJson?: Record<string, unknown>
 ): Promise<{
   frames: CapturedFaceFrame[];
   recordingUrl?: string;
   recordingR2Key?: string;
+  metadataUrl?: string;
+  metadataR2Key?: string;
   provider: StorageProvider;
 }> {
   const items = frames.map((f) => ({
@@ -139,6 +143,12 @@ export async function uploadOnboardingAssets(
     items.push({
       key: recordingPath,
       contentType: recordingBlob.type || 'video/webm',
+    });
+  }
+  if (metadataPath && metadataJson) {
+    items.push({
+      key: metadataPath,
+      contentType: 'application/json',
     });
   }
 
@@ -204,11 +214,34 @@ export async function uploadOnboardingAssets(
           }
         }
 
+        let metadataUrl: string | undefined;
+        let metadataR2Key: string | undefined;
+        if (metadataPath && metadataJson) {
+          const signedMeta = byKey.get(metadataPath);
+          if (signedMeta) {
+            try {
+              const metaPut = await fetch(signedMeta.uploadUrl, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(metadataJson, null, 2),
+              });
+              if (metaPut.ok) {
+                metadataUrl = signedMeta.readUrl;
+                metadataR2Key = signedMeta.key;
+              }
+            } catch {
+              // optional metadata fallback
+            }
+          }
+        }
+
         if (uploadedFrames.some((f) => f.storageProvider === 'r2')) {
           return {
             frames: uploadedFrames,
             recordingUrl,
             recordingR2Key,
+            metadataUrl,
+            metadataR2Key,
             provider: 'r2',
           };
         }
