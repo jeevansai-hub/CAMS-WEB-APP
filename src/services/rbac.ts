@@ -46,11 +46,28 @@ export const ROLE_PERMISSIONS: Record<InstitutionalRole, RolePermissions> = {
 export const INSTITUTIONAL_DIRECTORY: Array<{
   email: string;
   employeeId: string;
+  password: string;
   profile: Omit<FacultyProfile, 'lastLoginAt' | 'authProvider'>;
 }> = [
   {
+    email: 'scanner@vignan.edu.in',
+    employeeId: 'Scanner',
+    password: 'Scanner@123',
+    profile: {
+      name: 'CAMS Scanner Operator',
+      initials: 'SC',
+      email: 'scanner@vignan.edu.in',
+      department: 'Dept. of AI & DS',
+      employeeId: 'Scanner',
+      role: 'FACULTY',
+      roleTitle: 'Face Onboarding & Attendance Operator',
+      assignedSections: ['AI&DS-A', 'AI&DS-B', 'AI&DS-C'],
+    },
+  },
+  {
     email: 'r.srinivas@vignan.edu.in',
     employeeId: 'VIIT-CSE-0142',
+    password: 'Vignan@2026',
     profile: {
       name: 'Dr. R. Srinivas',
       initials: 'RS',
@@ -65,6 +82,7 @@ export const INSTITUTIONAL_DIRECTORY: Array<{
   {
     email: 'hod.cse@vignan.edu.in',
     employeeId: 'VIIT-CSE-0001',
+    password: 'Vignan@2026',
     profile: {
       name: 'Dr. K. Madhavi',
       initials: 'KM',
@@ -79,6 +97,7 @@ export const INSTITUTIONAL_DIRECTORY: Array<{
   {
     email: 'dean.academics@vignan.edu.in',
     employeeId: 'VIIT-ADMIN-0004',
+    password: 'Vignan@2026',
     profile: {
       name: 'Dr. V. Narasimha',
       initials: 'VN',
@@ -93,6 +112,7 @@ export const INSTITUTIONAL_DIRECTORY: Array<{
   {
     email: 'auditor@vignan.edu.in',
     employeeId: 'VIIT-AUD-0012',
+    password: 'Vignan@2026',
     profile: {
       name: 'S. Anitha Rao',
       initials: 'SA',

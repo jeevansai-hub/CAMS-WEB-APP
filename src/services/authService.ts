@@ -4,7 +4,7 @@ import {
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import { firebaseAuth } from '@/config/firebase';
-import { resolveInstitutionalProfile } from './rbac';
+import { INSTITUTIONAL_DIRECTORY, resolveInstitutionalProfile } from './rbac';
 import type { FacultyProfile } from '@/state/types';
 
 export interface AuthResult {
@@ -16,21 +16,33 @@ export async function authenticateUser(
   identifier: string,
   password: string
 ): Promise<AuthResult> {
-  const email = identifier.includes('@')
-    ? identifier.trim()
-    : `${identifier.trim().toLowerCase()}@vignan.edu.in`;
+  const cleanId = identifier.trim();
+  const cleanLower = cleanId.toLowerCase();
+  if (!cleanId || !password) {
+    throw new Error('Enter both username and password.');
+  }
+
+  const directoryEntry = INSTITUTIONAL_DIRECTORY.find(
+    (entry) =>
+      entry.email.toLowerCase() === cleanLower ||
+      entry.employeeId.toLowerCase() === cleanLower
+  );
+
+  const email = cleanId.includes('@') ? cleanId : `${cleanLower}@vignan.edu.in`;
 
   try {
     await signInWithEmailAndPassword(firebaseAuth, email, password);
     return {
-      profile: resolveInstitutionalProfile(identifier, 'firebase'),
+      profile: resolveInstitutionalProfile(cleanId, 'firebase'),
       authMode: 'firebase',
     };
   } catch {
-    // Graceful institutional directory resolution when Firebase Email/Password
-    // provider or demo account is not yet provisioned in Firebase Auth console.
+    // Strict institutional credential validation when Firebase Auth is not provisioned
+    if (!directoryEntry || password !== directoryEntry.password) {
+      throw new Error('Invalid username or password. Please check your credentials.');
+    }
     return {
-      profile: resolveInstitutionalProfile(identifier, 'institutional'),
+      profile: resolveInstitutionalProfile(cleanId, 'institutional'),
       authMode: 'institutional',
     };
   }

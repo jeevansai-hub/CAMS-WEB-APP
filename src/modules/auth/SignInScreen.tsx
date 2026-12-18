@@ -9,11 +9,12 @@ export const SignInScreen: React.FC = () => {
   const { signIn } = useAppState();
   const { navigate } = useRouter();
 
-  const [employeeId, setEmployeeId] = useState('r.srinivas@vignan.edu.in');
-  const [password, setPassword] = useState('Vignan@2026');
+  const [employeeId, setEmployeeId] = useState('Scanner');
+  const [password, setPassword] = useState('Scanner@123');
   const [showPassword, setShowPassword] = useState(false);
   const [idError, setIdError] = useState(false);
   const [pwError, setPwError] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [modalMode, setModalMode] = useState<'forgot' | 'support' | 'privacy' | 'accessibility' | null>(null);
   const [resetEmail, setResetEmail] = useState('r.srinivas@vignan.edu.in');
@@ -21,16 +22,23 @@ export const SignInScreen: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const validId = employeeId.trim().length > 0;
-    const validPw = password.length > 0;
+    const validId = employeeId.trim().length >= 3;
+    const validPw = password.length >= 6;
     setIdError(!validId);
     setPwError(!validPw);
+    setAuthError(null);
     if (!validId || !validPw) return;
 
     setIsSubmitting(true);
     try {
       await signIn(employeeId, password);
       navigate('faculty-home', { replace: true });
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : 'Invalid username or password. Please check your credentials.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -83,11 +91,11 @@ export const SignInScreen: React.FC = () => {
             {/* Employee email or ID */}
             <div className="flex flex-col gap-xs">
               <label htmlFor="employee-id" className="font-label text-label-md text-on-surface">
-                Employee email or ID
+                Username or Employee ID
               </label>
               <div className="relative flex items-center">
                 <Icon
-                  name="mail"
+                  name="person"
                   className="text-[20px] text-on-surface-variant absolute left-3.5 pointer-events-none"
                 />
                 <input
@@ -98,10 +106,11 @@ export const SignInScreen: React.FC = () => {
                   value={employeeId}
                   onChange={(e) => {
                     setEmployeeId(e.target.value);
-                    if (e.target.value.trim()) setIdError(false);
+                    if (e.target.value.trim().length >= 3) setIdError(false);
+                    if (authError) setAuthError(null);
                   }}
                   aria-invalid={idError}
-                  placeholder="name@vignan.edu.in"
+                  placeholder="Scanner or name@vignan.edu.in"
                   className="min-h-[50px] w-full pl-11 pr-11 py-sm bg-surface-variant/60 border border-outline rounded-md font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus:bg-surface focus:border-primary-blue focus:ring-2 focus:ring-primary-container focus:outline-none transition-colors"
                 />
                 {employeeId.length > 0 && (
@@ -118,7 +127,7 @@ export const SignInScreen: React.FC = () => {
               {idError && (
                 <span role="alert" className="font-caption text-caption text-error flex items-center gap-xs">
                   <Icon name="error" className="text-[15px]" />
-                  <span>Enter your employee email or ID.</span>
+                  <span>Enter a valid username (min 3 characters).</span>
                 </span>
               )}
             </div>
@@ -154,7 +163,8 @@ export const SignInScreen: React.FC = () => {
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
-                    if (e.target.value) setPwError(false);
+                    if (e.target.value.length >= 6) setPwError(false);
+                    if (authError) setAuthError(null);
                   }}
                   aria-invalid={pwError}
                   placeholder="Enter password"
@@ -173,10 +183,20 @@ export const SignInScreen: React.FC = () => {
               {pwError && (
                 <span role="alert" className="font-caption text-caption text-error flex items-center gap-xs">
                   <Icon name="error" className="text-[15px]" />
-                  <span>Enter your password.</span>
+                  <span>Password must be at least 6 characters.</span>
                 </span>
               )}
             </div>
+
+            {authError && (
+              <div
+                role="alert"
+                className="bg-error-container border border-error/40 rounded-md px-md py-sm flex items-start gap-xs"
+              >
+                <Icon name="error" className="text-[18px] text-error shrink-0 mt-0.5" />
+                <span className="font-label text-label-sm text-error">{authError}</span>
+              </div>
+            )}
 
             {/* Primary CTA */}
             <button
@@ -302,10 +322,11 @@ export const SignInScreen: React.FC = () => {
                       key={acct.email}
                       type="button"
                       onClick={() => {
-                        setEmployeeId(acct.email);
-                        setPassword('Vignan@2026');
+                        setEmployeeId(acct.employeeId === 'Scanner' ? 'Scanner' : acct.email);
+                        setPassword(acct.password);
                         setIdError(false);
                         setPwError(false);
+                        setAuthError(null);
                         setModalMode(null);
                       }}
                       className="w-full text-left p-sm rounded-lg border border-outline hover:bg-primary-container flex items-center justify-between gap-sm"
