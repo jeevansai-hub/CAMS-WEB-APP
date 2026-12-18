@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { TopAppBar } from '@/design-system/TopAppBar';
 import { BottomNav } from '@/design-system/BottomNav';
 import { Badge } from '@/design-system/Badge';
 import { Icon } from '@/design-system/Icon';
 import { useAppState } from '@/state/AppStateContext';
 import { useRouter } from '@/app/router';
+import { getPresignedReadUrls } from '@/services/storageService';
 
 interface StudentsDirectoryScreenProps {
   onOpenNotifications: () => void;
@@ -31,6 +32,27 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'onboarded'>('all');
   const [sectionFilter, setSectionFilter] = useState<'all' | 'AI&DS-A' | 'AI&DS-B' | 'AI&DS-C'>('all');
+  const [freshThumbs, setFreshThumbs] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const keys: string[] = [];
+    for (const st of ecapDirectory) {
+      if (!st.faceOnboarded || !st.faceExtraction) continue;
+      for (const f of st.faceExtraction.frames) {
+        if (f.r2Key || f.storageProvider === 'r2' || st.faceExtraction.storageProvider === 'r2') {
+          keys.push(f.r2Key || f.storagePath);
+        }
+      }
+    }
+    if (keys.length === 0) return;
+    let active = true;
+    void getPresignedReadUrls(keys.slice(0, 20), 604800).then((map) => {
+      if (active && Object.keys(map).length > 0) setFreshThumbs(map);
+    });
+    return () => {
+      active = false;
+    };
+  }, [ecapDirectory]);
 
   const pendingStudents = useMemo(
     () =>
@@ -428,14 +450,22 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                   {student.faceOnboarded && student.faceExtraction && (
                     <div className="flex items-center justify-between gap-sm pt-sm border-t border-outline/70">
                       <div className="flex items-center gap-xs">
-                        {student.faceExtraction.frames.map((frame) => (
-                          <img
-                            key={frame.angle}
-                            src={frame.storageUrl ?? frame.dataUrl}
-                            alt={frame.label}
-                            className="w-10 h-10 rounded-sm object-cover border border-outline"
-                          />
-                        ))}
+                        {student.faceExtraction.frames.map((frame) => {
+                          const fKey = frame.r2Key || frame.storagePath;
+                          return (
+                            <img
+                              key={frame.angle}
+                              src={
+                                freshThumbs[fKey] ??
+                                frame.presignedGetUrl ??
+                                frame.storageUrl ??
+                                frame.dataUrl
+                              }
+                              alt={frame.label}
+                              className="w-10 h-10 rounded-sm object-cover border border-outline"
+                            />
+                          );
+                        })}
                       </div>
                       <div className="flex items-center gap-xs shrink-0">
                         <button
