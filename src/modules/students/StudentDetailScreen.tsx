@@ -5,7 +5,6 @@ import { Badge } from '@/design-system/Badge';
 import { Icon } from '@/design-system/Icon';
 import { useAppState } from '@/state/AppStateContext';
 import { useRouter } from '@/app/router';
-import { downloadDataUrl } from '@/services/faceCaptureUtils';
 import { getPresignedReadUrls } from '@/services/storageService';
 
 interface StudentDetailScreenProps {
@@ -65,15 +64,6 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
       setMlUrls(fresh);
     }
     setRefreshingMl(false);
-  };
-
-  const handleDownloadAllPngs = () => {
-    if (!extraction) return;
-    extraction.frames.forEach((f, idx) => {
-      window.setTimeout(() => {
-        downloadDataUrl(f.storageUrl ?? f.dataUrl, f.fileName);
-      }, idx * 180);
-    });
   };
 
   return (
@@ -160,14 +150,9 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                 <h2 className="font-title text-title-lg text-on-surface">
                   Extracted face PNGs (3)
                 </h2>
-                <button
-                  type="button"
-                  onClick={handleDownloadAllPngs}
-                  className="min-h-[40px] px-md bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:bg-soft-cyan"
-                >
-                  <Icon name="download" className="text-[16px]" />
-                  <span>Save all PNGs</span>
-                </button>
+                <span className="font-mono text-caption text-primary font-semibold">
+                  v{extraction.version ?? 1} · Preview only
+                </span>
               </div>
 
               <div className="grid grid-cols-3 gap-sm">
@@ -195,13 +180,6 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
                         {frame.resolution ?? 'Lossless PNG'} · Q:{frame.qualityScore}% ·{' '}
                         {(frame.sizeBytes / 1024).toFixed(0)} KB
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => downloadDataUrl(resolvedSrc, frame.fileName)}
-                        className="min-h-[36px] w-full rounded-sm bg-surface-variant border border-outline font-caption text-[11px] text-primary hover:bg-primary-container"
-                      >
-                        Download PNG
-                      </button>
                     </article>
                   );
                 })}
