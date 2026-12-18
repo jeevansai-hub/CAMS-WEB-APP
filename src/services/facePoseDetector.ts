@@ -1,4 +1,5 @@
 import type { FaceAngle } from '@/state/types';
+import { detectWithMediaPipe } from './mediapipeEnsemble';
 
 export type ScanViolationCode =
   | 'NONE'
@@ -22,6 +23,8 @@ export interface PoseDetectionResult {
   violation: ScanViolationCode;
   popupAlert: string | null;
   yawOffset: number; // -1 (left) to +1 (right)
+  yawDeg?: number; // Exact head yaw in degrees (-30° Left, 0° Front, +30° Right)
+  modelSource?: 'mediapipe' | 'native' | 'heuristic';
   guidanceText: string;
   directionIcon:
     | 'arrow_back'
@@ -329,6 +332,138 @@ export async function detectFacePoseFromCanvas(
     sharpnessScore = Math.min(99, Math.max(10, Math.round(32 + Math.min(64, avgEdge * 2.2))));
   }
 
+  // 0. Primary GPU/WASM Ensemble: MediaPipe 478-point 3D FaceLandmarker (VIDEO mode)
+  const mp = detectWithMediaPipe(canvas);
+  if (mp !== null) {
+    if (mp.faceCount === 0) {
+      const decision = buildPoseDecision({
+        targetAngle,
+        faceCount: 0,
+        detectedAngle: 'none',
+        isCentered: false,
+        centerShiftX: 0,
+        brightnessScore,
+        sharpnessScore,
+        identitySimilarity: null,
+      });
+      return {
+        faceCount: 0,
+        faceDetected: false,
+        detectedAngle: 'none',
+        isCentered: false,
+        yawOffset: 0,
+        yawDeg: 0,
+        modelSource: 'mediapipe',
+        confidence: 0,
+        brightnessScore,
+        sharpnessScore,
+        identitySimilarity: null,
+        liveSignature: null,
+        ...decision,
+      };
+    }
+
+    const box = mp.faceBox ?? { x: 0.2, y: 0.15, width: 0.6, height: 0.7 };
+    const boxCenterX = box.x + box.width / 2;
+    const boxCenterY = box.y + box.height / 2;
+    const centerShiftX = (boxCenterX - 0.5) * 2;
+    const centerShiftY = (boxCenterY - 0.5) * 2;
+    const isCentered =
+      Math.abs(centerShiftX) <= 0.34 &&
+      Math.abs(centerShiftY) <= 0.34 &&
+      box.width >= 0.16 &&
+      box.height >= 0.18;
+
+    if (ctx) {
+      const bx = Math.max(0, Math.floor(box.x * w));
+      const by = Math.max(0, Math.floor(box.y * h));
+      const bw = Math.max(16, Math.min(w - bx, Math.floor(box.width * w)));
+      const bh = Math.max(16, Math.min(h - by, Math.floor(box.height * h)));
+      const boxData = ctx.getImageData(bx, by, bw, bh).data;
+      let bLuma = 0;
+      let bEdge = 0;
+      let bCnt = 0;
+      let prevL = 0;
+      for (let py = 0; py < bh; py += 4) {
+        for (let px = 0; px < bw; px += 4) {
+          const i = (py * bw + px) * 4;
+          const l = 0.299 * boxData[i] + 0.587 * boxData[i + 1] + 0.114 * boxData[i + 2];
+          bLuma += l;
+          if (bCnt > 0) bEdge += Math.abs(l - prevL);
+          prevL = l;
+          bCnt++;
+        }
+      }
+      if (bCnt > 4) {
+        brightnessScore = Math.min(99, Math.max(8, Math.round((bLuma / bCnt / 255) * 100 + 14)));
+        sharpnessScore = Math.min(99, Math.max(10, Math.round(30 + Math.min(64, (bEdge / bCnt) * 2.4))));
+      }
+    }
+
+    // Exact ±30° Left/Right & 0° Front angle thresholds from 3D transformation matrix
+    const detectedAngle: FaceAngle =
+      mp.yawDeg <= -11 ? 'left' : mp.yawDeg >= 11 ? 'right' : 'front';
+    const yawOffset = Math.max(-1, Math.min(1, mp.yawDeg / 35));
+
+    const liveSignature =
+      mp.landmarkSignature ??
+      (ctx
+        ? computeFaceSignature(ctx, w, h, {
+            x: box.x * w,
+            y: box.y * h,
+            width: box.width * w,
+            height: box.height * h,
+          })
+        : null);
+    const identitySimilarity =
+      referenceSignature && liveSignature && referenceSignature.length === liveSignature.length
+        ? compareFaceSignatures(referenceSignature, liveSignature)
+        : null;
+
+    const decision = buildPoseDecision({
+      targetAngle,
+      faceCount: mp.faceCount,
+      detectedAngle,
+      isCentered,
+      centerShiftX,
+      brightnessScore,
+      sharpnessScore,
+      identitySimilarity,
+    });
+
+    const degRounded = Math.round(mp.yawDeg);
+    let guidedText = decision.guidanceText;
+    if (decision.violation === 'NONE') {
+      const targetStr = targetAngle === 'front' ? '0°' : targetAngle === 'left' ? '-30°' : '+30°';
+      guidedText = `Hold steady · ${degRounded > 0 ? `+${degRounded}` : degRounded}° (Target ${targetStr}) ✓`;
+    } else if (decision.violation === 'WRONG_ANGLE') {
+      guidedText =
+        targetAngle === 'front'
+          ? `Return to 0° center (now ${degRounded > 0 ? `+${degRounded}` : degRounded}°)`
+          : targetAngle === 'left'
+          ? `Turn left toward -30° (now ${degRounded > 0 ? `+${degRounded}` : degRounded}°)`
+          : `Turn right toward +30° (now ${degRounded > 0 ? `+${degRounded}` : degRounded}°)`;
+    }
+
+    return {
+      faceCount: mp.faceCount,
+      faceDetected: true,
+      detectedAngle,
+      isCentered,
+      yawOffset,
+      yawDeg: degRounded,
+      modelSource: 'mediapipe',
+      confidence: mp.faceCount === 1 ? 99 : 0,
+      brightnessScore,
+      sharpnessScore,
+      identitySimilarity,
+      liveSignature,
+      faceBox: box,
+      ...decision,
+      guidanceText: guidedText,
+    };
+  }
+
   // 1. Native Chromium FaceDetector API (strictest hardware/ML face box)
   const nativeDetector = getNativeDetector();
   if (nativeDetector && ctx) {
@@ -440,6 +575,8 @@ export async function detectFacePoseFromCanvas(
         detectedAngle,
         isCentered,
         yawOffset: Math.max(-1, Math.min(1, yawOffset)),
+        yawDeg: Math.round(Math.max(-1, Math.min(1, yawOffset)) * 35),
+        modelSource: 'native',
         confidence: faceCount === 1 ? 97 : 0,
         brightnessScore,
         sharpnessScore,
@@ -673,6 +810,8 @@ export async function detectFacePoseFromCanvas(
     detectedAngle,
     isCentered,
     yawOffset,
+    yawDeg: Math.round(yawOffset * 35),
+    modelSource: 'heuristic',
     confidence: faceCount === 1 ? 94 : 0,
     brightnessScore,
     sharpnessScore,

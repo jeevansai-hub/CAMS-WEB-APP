@@ -16,6 +16,7 @@ import {
   detectFacePoseFromCanvas,
   type PoseDetectionResult,
 } from '@/services/facePoseDetector';
+import { preloadMediaPipeEnsemble } from '@/services/mediapipeEnsemble';
 import {
   prefetchOnboardingPresign,
   uploadOnboardingAssets,
@@ -120,6 +121,11 @@ export const FaceScanScreen: React.FC = () => {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+  }, []);
+
+  // Preload MediaPipe 3D FaceLandmarker WASM + GPU model once on mount
+  useEffect(() => {
+    void preloadMediaPipeEnsemble();
   }, []);
 
   // Initialize WebRTC camera with selected facingMode ('user' = Front, 'environment' = Back)
@@ -245,7 +251,7 @@ export const FaceScanScreen: React.FC = () => {
     };
 
     void runDetection();
-    const interval = window.setInterval(() => void runDetection(), 240);
+    const interval = window.setInterval(() => void runDetection(), 120);
     return () => {
       cancelled = true;
       window.clearInterval(interval);
@@ -457,11 +463,11 @@ export const FaceScanScreen: React.FC = () => {
     const stepTimer = window.setInterval(() => {
       setHoldProgress((prev) => {
         if (poseState.isProperFace && poseState.isAligned) {
-          return Math.min(100, prev + 20);
+          return Math.min(100, prev + 25);
         }
         return Math.max(0, prev - 15);
       });
-    }, 160);
+    }, 130);
 
     return () => window.clearInterval(stepTimer);
   }, [
@@ -984,7 +990,27 @@ export const FaceScanScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Live 3-Segment Head Angle Indicator (Left | Front | Right) */}
+          {/* Live 3-Segment Head Angle Indicator (-30° Left | 0° Front | +30° Right) */}
+          <div className="w-full flex items-center justify-between text-[11px] font-mono text-on-surface-variant px-xs">
+            <span>
+              Yaw:{' '}
+              <strong className="text-primary">
+                {poseState.yawDeg !== undefined
+                  ? `${poseState.yawDeg > 0 ? `+${poseState.yawDeg}` : poseState.yawDeg}°`
+                  : '0°'}
+              </strong>
+            </span>
+            <span>
+              Engine:{' '}
+              <strong className="text-on-surface">
+                {poseState.modelSource === 'mediapipe'
+                  ? 'MediaPipe 3D'
+                  : poseState.modelSource === 'native'
+                  ? 'Native ML'
+                  : 'Fast Fallback'}
+              </strong>
+            </span>
+          </div>
           <div
             aria-label="Detected head angle indicator"
             className="w-full grid grid-cols-3 gap-xs bg-surface-variant border border-outline rounded-md p-xs"
@@ -992,6 +1018,7 @@ export const FaceScanScreen: React.FC = () => {
             {ANGLES.map((seg) => {
               const isDetected = poseState.detectedAngle === seg.angle;
               const isTarget = targetAngle === seg.angle && !allCaptured;
+              const degTag = seg.angle === 'left' ? '-30°' : seg.angle === 'right' ? '+30°' : '0°';
               return (
                 <div
                   key={seg.angle}
@@ -1011,7 +1038,9 @@ export const FaceScanScreen: React.FC = () => {
                       className="text-[13px]"
                     />
                   )}
-                  <span>{seg.shortLabel}</span>
+                  <span>
+                    {seg.shortLabel} ({degTag})
+                  </span>
                 </div>
               );
             })}
