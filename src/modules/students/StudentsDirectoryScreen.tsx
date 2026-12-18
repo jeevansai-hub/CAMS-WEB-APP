@@ -489,7 +489,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                             className="min-h-[40px] px-sm bg-surface border border-outline text-primary rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:bg-primary-container"
                           >
                             <Icon name="refresh" className="text-[16px]" />
-                            <span>Retake / Modify</span>
+                            <span>Retake</span>
                           </button>
                         )}
                       </div>

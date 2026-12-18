@@ -370,7 +370,7 @@ export const StudentDetailScreen: React.FC<StudentDetailScreenProps> = ({
             <Icon name="refresh" className="text-[20px]" />
             <span>
               {student.faceOnboarded
-                ? `Retake / Modify Face (save as v${(extraction?.version ?? 1) + 1})`
+                ? `Retake (save as v${(extraction?.version ?? 1) + 1})`
                 : 'Start 3-angle face scan'}
             </span>
           </button>

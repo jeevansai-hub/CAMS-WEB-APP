@@ -254,7 +254,7 @@ export const RegNumberEntryScreen: React.FC = () => {
                     }`}
                   >
                     <Icon name={s.faceOnboarded ? 'refresh' : 'face'} className="text-[14px]" />
-                    <span>{s.faceOnboarded ? 'Retake / Modify' : 'Scan'}</span>
+                    <span>{s.faceOnboarded ? 'Retake' : 'Scan'}</span>
                   </button>
                 </div>
               </article>

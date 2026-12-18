@@ -158,7 +158,7 @@ export const EcapRecordScreen: React.FC = () => {
             <Icon name="photo_camera" className="text-[20px]" />
             <span>
               {student.faceOnboarded
-                ? `Retake / Modify face scan (v${(student.faceExtraction?.version ?? 1) + 1})`
+                ? `Retake (v${(student.faceExtraction?.version ?? 1) + 1})`
                 : 'This is the correct student · Open camera'}
             </span>
           </button>
