@@ -36,6 +36,7 @@ export interface PoseDetectionResult {
   sharpnessScore: number;
   identitySimilarity: number | null;
   liveSignature: number[] | null;
+  faceBox?: { x: number; y: number; width: number; height: number };
 }
 
 interface NativeDetectedFace {
@@ -363,17 +364,59 @@ export async function detectFacePoseFromCanvas(
       const primaryFace = faces[0];
       const box = primaryFace.boundingBox;
       const boxCenterX = box.x + box.width / 2;
+      const boxCenterY = box.y + box.height / 2;
       const centerShiftX = (boxCenterX - w / 2) / (w / 2);
+      const centerShiftY = (boxCenterY - h / 2) / (h / 2);
       const isCentered =
-        Math.abs(centerShiftX) <= 0.22 && box.width >= w * 0.22 && box.height >= h * 0.22;
+        Math.abs(centerShiftX) <= 0.24 &&
+        Math.abs(centerShiftY) <= 0.26 &&
+        box.width >= w * 0.18 &&
+        box.height >= h * 0.18;
 
-      let yawOffset = centerShiftX;
+      // Measure face-local brightness & sharpness inside the detected bounding box
+      const bx = Math.max(0, Math.floor(box.x));
+      const by = Math.max(0, Math.floor(box.y));
+      const bw = Math.max(16, Math.min(w - bx, Math.floor(box.width)));
+      const bh = Math.max(16, Math.min(h - by, Math.floor(box.height)));
+      const boxData = ctx.getImageData(bx, by, bw, bh).data;
+      let bLuma = 0;
+      let bEdge = 0;
+      let bCnt = 0;
+      let prevL = 0;
+      let leftHalfEnergy = 0;
+      let rightHalfEnergy = 0;
+      for (let py = 0; py < bh; py += 3) {
+        for (let px = 0; px < bw; px += 3) {
+          const i = (py * bw + px) * 4;
+          const l = 0.299 * boxData[i] + 0.587 * boxData[i + 1] + 0.114 * boxData[i + 2];
+          bLuma += l;
+          if (bCnt > 0) bEdge += Math.abs(l - prevL);
+          prevL = l;
+          bCnt++;
+          const featureWeight = l < 96 ? 1.4 : 1.0;
+          if (px < bw / 2) leftHalfEnergy += featureWeight;
+          else rightHalfEnergy += featureWeight;
+        }
+      }
+      if (bCnt > 4) {
+        brightnessScore = Math.min(99, Math.max(8, Math.round((bLuma / bCnt / 255) * 100 + 14)));
+        sharpnessScore = Math.min(99, Math.max(10, Math.round(30 + Math.min(64, (bEdge / bCnt) * 2.4))));
+      }
+
+      // Compute yaw from landmarks (nose + eyes) when available, else internal face symmetry
+      let yawOffset =
+        ((rightHalfEnergy - leftHalfEnergy) / Math.max(1, leftHalfEnergy + rightHalfEnergy)) * 2.2;
       const nose = primaryFace.landmarks?.find((l) => l.type === 'nose');
+      const eyes = primaryFace.landmarks?.filter((l) => l.type === 'eye') ?? [];
       if (nose && nose.locations[0]) {
-        yawOffset = (nose.locations[0].x - boxCenterX) / (box.width * 0.5);
+        const eyeMidX =
+          eyes.length >= 2 && eyes[0].locations[0] && eyes[1].locations[0]
+            ? (eyes[0].locations[0].x + eyes[1].locations[0].x) / 2
+            : boxCenterX;
+        yawOffset = (nose.locations[0].x - eyeMidX) / (box.width * 0.42);
       }
       const detectedAngle: FaceAngle =
-        yawOffset < -0.14 ? 'left' : yawOffset > 0.14 ? 'right' : 'front';
+        yawOffset < -0.11 ? 'left' : yawOffset > 0.11 ? 'right' : 'front';
 
       const liveSignature = computeFaceSignature(ctx, w, h, box);
       const identitySimilarity = referenceSignature
@@ -397,11 +440,17 @@ export async function detectFacePoseFromCanvas(
         detectedAngle,
         isCentered,
         yawOffset: Math.max(-1, Math.min(1, yawOffset)),
-        confidence: faceCount === 1 ? 96 : 0,
+        confidence: faceCount === 1 ? 97 : 0,
         brightnessScore,
         sharpnessScore,
         identitySimilarity,
         liveSignature,
+        faceBox: {
+          x: box.x / w,
+          y: box.y / h,
+          width: box.width / w,
+          height: box.height / h,
+        },
         ...decision,
       };
     } catch {
@@ -439,17 +488,22 @@ export async function detectFacePoseFromCanvas(
   let skinPixels = 0;
   let featurePixels = 0;
   let weightedX = 0;
-  let leftEnergy = 0;
-  let rightEnergy = 0;
   let darkPixels = 0;
+  let skinMinX = w;
+  let skinMaxX = 0;
+  let skinMinY = h;
+  let skinMaxY = 0;
+  let faceLumaSum = 0;
+  let faceEdgeSum = 0;
+  let prevFaceLuma = 0;
 
   const xMin = Math.floor(w * 0.12);
   const xMax = Math.floor(w * 0.88);
   const yMin = Math.floor(h * 0.15);
   const yMax = Math.floor(h * 0.8);
 
-  for (let y = yMin; y < yMax; y += 4) {
-    for (let x = xMin; x < xMax; x += 4) {
+  for (let y = yMin; y < yMax; y += 3) {
+    for (let x = xMin; x < xMax; x += 3) {
       const idx = (y * w + x) * 4;
       const r = data[idx];
       const g = data[idx + 1];
@@ -457,17 +511,29 @@ export async function detectFacePoseFromCanvas(
       const luma = 0.299 * r + 0.587 * g + 0.114 * b;
 
       if (luma > 20) {
-        const isSkin = r > 75 && g > 45 && b > 30 && r >= g && r - b > 12;
-        const isFeature = luma < 92;
-        if (isSkin) skinPixels++;
+        // YCbCr chrominance skin model (invariant across lighting & skin tones) + RGB sanity check
+        const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+        const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+        const isYCbCrSkin = cb >= 76 && cb <= 130 && cr >= 132 && cr <= 176 && r > 55;
+        const isRgbSkin = r > 75 && g > 45 && b > 30 && r >= g && r - b > 10;
+        const isSkin = isYCbCrSkin || isRgbSkin;
+        const isFeature = luma < 94;
+        if (isSkin) {
+          skinPixels++;
+          if (x < skinMinX) skinMinX = x;
+          if (x > skinMaxX) skinMaxX = x;
+          if (y < skinMinY) skinMinY = y;
+          if (y > skinMaxY) skinMaxY = y;
+          faceLumaSum += luma;
+          if (skinPixels > 1) faceEdgeSum += Math.abs(luma - prevFaceLuma);
+          prevFaceLuma = luma;
+        }
         if (isFeature) featurePixels++;
 
         if (isSkin || isFeature) {
           const weight = isFeature ? 1.4 : 1.0;
           totalWeight += weight;
           weightedX += x * weight;
-          if (x < w / 2) leftEnergy += weight;
-          else rightEnergy += weight;
           if (isSkin) {
             const colIdx = Math.min(cols - 1, Math.floor((x / w) * cols));
             colSkinCounts[colIdx]++;
@@ -479,7 +545,12 @@ export async function detectFacePoseFromCanvas(
     }
   }
 
-  const sampledPoints = Math.max(1, ((yMax - yMin) / 4) * ((xMax - xMin) / 4));
+  if (skinPixels > 12) {
+    brightnessScore = Math.min(99, Math.max(8, Math.round((faceLumaSum / skinPixels / 255) * 100 + 14)));
+    sharpnessScore = Math.min(99, Math.max(10, Math.round(30 + Math.min(64, (faceEdgeSum / skinPixels) * 2.4))));
+  }
+
+  const sampledPoints = Math.max(1, ((yMax - yMin) / 3) * ((xMax - xMin) / 3));
   const skinRatio = skinPixels / sampledPoints;
   const featureRatio = featurePixels / sampledPoints;
 
@@ -542,13 +613,45 @@ export async function detectFacePoseFromCanvas(
 
   const centroidX = weightedX / totalWeight;
   const centerShiftX = (centroidX - w / 2) / (w / 2);
-  const symmetryDiff = (rightEnergy - leftEnergy) / totalWeight;
-  const yawOffset = Math.max(-1, Math.min(1, symmetryDiff * 1.45 + centerShiftX * 0.55));
+
+  // Measure left-vs-right energy relative to the face centroid (not canvas center)
+  // so head rotation is detected even if the student is slightly off-center.
+  const estBox =
+    skinMaxX > skinMinX + 20 && skinMaxY > skinMinY + 20
+      ? {
+          x: skinMinX,
+          y: skinMinY,
+          width: skinMaxX - skinMinX,
+          height: skinMaxY - skinMinY,
+        }
+      : {
+          x: Math.max(0, Math.floor(centroidX - w * 0.24)),
+          y: Math.floor(h * 0.2),
+          width: Math.floor(w * 0.48),
+          height: Math.floor(h * 0.56),
+        };
+
+  let boxLeftEnergy = 0;
+  let boxRightEnergy = 0;
+  const boxMidX = estBox.x + estBox.width / 2;
+  for (let y = estBox.y; y < Math.min(h, estBox.y + estBox.height); y += 4) {
+    for (let x = estBox.x; x < Math.min(w, estBox.x + estBox.width); x += 4) {
+      const idx = (y * w + x) * 4;
+      const luma = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+      const wt = luma < 94 ? 1.5 : 1.0;
+      if (x < boxMidX) boxLeftEnergy += wt;
+      else boxRightEnergy += wt;
+    }
+  }
+
+  const symmetryDiff =
+    (boxRightEnergy - boxLeftEnergy) / Math.max(1, boxLeftEnergy + boxRightEnergy);
+  const yawOffset = Math.max(-1, Math.min(1, symmetryDiff * 2.1 + centerShiftX * 0.25));
   const isCentered = Math.abs(centerShiftX) <= 0.28;
   const detectedAngle: FaceAngle =
     yawOffset < -0.09 ? 'left' : yawOffset > 0.09 ? 'right' : 'front';
 
-  const liveSignature = computeFaceSignature(ctx, w, h);
+  const liveSignature = computeFaceSignature(ctx, w, h, estBox);
   const identitySimilarity = referenceSignature
     ? compareFaceSignatures(referenceSignature, liveSignature)
     : null;
@@ -570,11 +673,17 @@ export async function detectFacePoseFromCanvas(
     detectedAngle,
     isCentered,
     yawOffset,
-    confidence: faceCount === 1 ? 92 : 0,
+    confidence: faceCount === 1 ? 94 : 0,
     brightnessScore,
     sharpnessScore,
     identitySimilarity,
     liveSignature,
+    faceBox: {
+      x: estBox.x / w,
+      y: estBox.y / h,
+      width: estBox.width / w,
+      height: estBox.height / h,
+    },
     ...decision,
   };
 }

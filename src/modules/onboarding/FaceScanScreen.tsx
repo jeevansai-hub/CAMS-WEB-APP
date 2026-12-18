@@ -859,6 +859,26 @@ export const FaceScanScreen: React.FC = () => {
               className={`pointer-events-none absolute inset-x-10 inset-y-8 rounded-[999px] border-2 transition-all duration-200 ${guideBorderClass}`}
             />
 
+            {/* Live Tracked Face Extraction Bounding Box */}
+            {poseState.faceDetected && poseState.faceBox && !allCaptured && (
+              <div
+                aria-hidden="true"
+                style={{
+                  left: `${Math.max(4, Math.min(82, poseState.faceBox.x * 100))}%`,
+                  top: `${Math.max(4, Math.min(82, poseState.faceBox.y * 100))}%`,
+                  width: `${Math.max(14, Math.min(92, poseState.faceBox.width * 100))}%`,
+                  height: `${Math.max(14, Math.min(92, poseState.faceBox.height * 100))}%`,
+                }}
+                className={`pointer-events-none absolute rounded-lg border border-dashed transition-all duration-150 ${
+                  isHardBlocked
+                    ? 'border-error/90'
+                    : poseState.isProperFace
+                    ? 'border-success/90'
+                    : 'border-primary-blue/80'
+                }`}
+              />
+            )}
+
             {/* Top Viewfinder Controls: Target Pose + Front/Back Switch */}
             <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-xs">
               <span className="px-sm py-1 rounded-full bg-[#123047]/85 text-white font-label text-[11px] truncate">
