@@ -217,7 +217,7 @@ export async function uploadOnboardingAssets(
   }
 
   try {
-    const cache = await prefetchOnboardingPresign(items, 900);
+    const cache = await prefetchOnboardingPresign(items, 604800);
     if (cache.has(frames[0]?.storagePath ?? '')) {
       const framePromises = frames.map(async (frame): Promise<CapturedFaceFrame> => {
         const existingPromise = inFlightFrames?.[frame.angle];
@@ -228,24 +228,21 @@ export async function uploadOnboardingAssets(
         return uploadSingleFrameToR2(frame, rawBlobs?.[frame.angle]);
       });
 
-      const recordingPromise = (async () => {
-        if (!recordingPath || !recordingBlob) return {};
+      // Fire optional WebM recording upload in the background so UI save is never blocked by video bytes
+      let recordingUrl: string | undefined;
+      let recordingR2Key: string | undefined;
+      if (recordingPath && recordingBlob) {
         const signedRec = cache.get(recordingPath);
-        if (!signedRec) return {};
-        try {
-          const recPut = await fetch(signedRec.uploadUrl, {
+        if (signedRec) {
+          recordingUrl = signedRec.readUrl;
+          recordingR2Key = signedRec.key;
+          void fetch(signedRec.uploadUrl, {
             method: 'PUT',
             headers: { 'Content-Type': signedRec.contentType },
             body: recordingBlob,
-          });
-          if (recPut.ok) {
-            return { recordingUrl: signedRec.readUrl, recordingR2Key: signedRec.key };
-          }
-        } catch {
-          // optional recording fallback
+          }).catch(() => {});
         }
-        return {};
-      })();
+      }
 
       const metadataPromise = (async () => {
         if (!metadataPath || !metadataJson) return {};
@@ -266,17 +263,16 @@ export async function uploadOnboardingAssets(
         return {};
       })();
 
-      const [uploadedFrames, recRes, metaRes] = await Promise.all([
+      const [uploadedFrames, metaRes] = await Promise.all([
         Promise.all(framePromises),
-        recordingPromise,
         metadataPromise,
       ]);
 
       if (uploadedFrames.some((f) => f.storageProvider === 'r2')) {
         return {
           frames: uploadedFrames,
-          recordingUrl: recRes.recordingUrl,
-          recordingR2Key: recRes.recordingR2Key,
+          recordingUrl,
+          recordingR2Key,
           metadataUrl: metaRes.metadataUrl,
           metadataR2Key: metaRes.metadataR2Key,
           provider: 'r2',

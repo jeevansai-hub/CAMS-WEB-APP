@@ -1,6 +1,5 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   limit,
@@ -31,25 +30,46 @@ async function commitBatchedStudents(students: EcapStudentRecord[]): Promise<voi
   }
 }
 
+const ROSTER_SYNC_MARKER = 'vignan_scams_roster_sync_210_v1';
+
 export async function syncRealStudentsToFirestore(
   students: EcapStudentRecord[]
 ): Promise<boolean> {
   try {
+    if (typeof window !== 'undefined' && localStorage.getItem(ROSTER_SYNC_MARKER) === '1') {
+      return true;
+    }
+
     const snap = await getDocs(collection(firestoreDb, 'students'));
     const validIds = new Set(students.map((s) => s.regNumber));
     const existingIds = new Set<string>();
+    const deleteIds: string[] = [];
 
     for (const d of snap.docs) {
       if (!validIds.has(d.id)) {
-        await deleteDoc(doc(firestoreDb, 'students', d.id));
+        deleteIds.push(d.id);
       } else {
         existingIds.add(d.id);
+      }
+    }
+
+    if (deleteIds.length > 0) {
+      for (let i = 0; i < deleteIds.length; i += 400) {
+        const delBatch = writeBatch(firestoreDb);
+        for (const id of deleteIds.slice(i, i + 400)) {
+          delBatch.delete(doc(firestoreDb, 'students', id));
+        }
+        await delBatch.commit();
       }
     }
 
     const missing = students.filter((s) => !existingIds.has(s.regNumber));
     if (missing.length > 0) {
       await commitBatchedStudents(missing);
+    }
+
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(ROSTER_SYNC_MARKER, '1');
     }
     return true;
   } catch {
