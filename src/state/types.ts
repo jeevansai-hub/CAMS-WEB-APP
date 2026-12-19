@@ -56,7 +56,14 @@ export interface AcademicScope {
   section: string;
 }
 
-export type FaceAngle = 'front' | 'left' | 'right';
+export type FaceAngle =
+  | 'front'
+  | 'left_partial'
+  | 'left_full'
+  | 'right_partial'
+  | 'right_full'
+  | 'left'
+  | 'right';
 
 export interface CapturedFaceFrame {
   angle: FaceAngle;

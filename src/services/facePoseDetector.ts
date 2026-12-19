@@ -187,7 +187,9 @@ function buildPoseDecision(params: {
     };
   }
 
-  if (identitySimilarity !== null && identitySimilarity < 72) {
+  const isFullProfileTarget = targetAngle === 'left_full' || targetAngle === 'right_full';
+  const minIdentity = isFullProfileTarget ? 48 : 72;
+  if (identitySimilarity !== null && identitySimilarity < minIdentity) {
     return {
       isAligned: false,
       isProperFace: false,
@@ -251,37 +253,51 @@ function buildPoseDecision(params: {
   }
 
   if (detectedAngle === targetAngle) {
-    const label =
-      targetAngle === 'front'
-        ? 'Front Pose'
-        : targetAngle === 'left'
-        ? 'Left Profile'
-        : 'Right Profile';
+    const labelMap: Record<FaceAngle, string> = {
+      front: 'Front (0°)',
+      left_partial: 'Partial Left (~35°)',
+      left_full: 'Full Left (~90°)',
+      right_partial: 'Partial Right (~35°)',
+      right_full: 'Full Right (~90°)',
+      left: 'Left Profile',
+      right: 'Right Profile',
+    };
     return {
       isAligned: true,
       isProperFace: true,
       canCapture: true,
       violation: 'NONE',
       popupAlert: null,
-      guidanceText: `Hold position · ${label} aligned`,
+      guidanceText: `Hold still · ${labelMap[targetAngle]} aligned`,
       directionIcon: 'check_circle',
     };
   }
 
   if (targetAngle === 'front') {
+    const isTurnedLeft = detectedAngle === 'left_partial' || detectedAngle === 'left_full' || detectedAngle === 'left';
     return {
       isAligned: false,
       isProperFace: false,
       canCapture: false,
       violation: 'WRONG_ANGLE',
       popupAlert: null,
-      guidanceText:
-        detectedAngle === 'left'
-          ? 'Turn back slightly right to look straight'
-          : 'Turn back slightly left to look straight',
-      directionIcon: detectedAngle === 'left' ? 'arrow_forward' : 'arrow_back',
+      guidanceText: isTurnedLeft
+        ? 'Turn back slightly right to look directly at camera'
+        : 'Turn back slightly left to look directly at camera',
+      directionIcon: isTurnedLeft ? 'arrow_forward' : 'arrow_back',
     };
   }
+
+  const targetInstructions: Record<FaceAngle, string> = {
+    front: 'Look directly at the camera',
+    left_partial: 'Turn your head slightly to your left (3/4 view)',
+    left_full: 'Turn your head fully to your left (side profile)',
+    right_partial: 'Turn your head slightly to your right (3/4 view)',
+    right_full: 'Turn your head fully to your right (side profile)',
+    left: 'Turn head slowly LEFT',
+    right: 'Turn head slowly RIGHT',
+  };
+  const isLeftTarget = targetAngle === 'left_partial' || targetAngle === 'left_full' || targetAngle === 'left';
 
   return {
     isAligned: false,
@@ -289,11 +305,8 @@ function buildPoseDecision(params: {
     canCapture: false,
     violation: 'WRONG_ANGLE',
     popupAlert: null,
-    guidanceText:
-      targetAngle === 'left'
-        ? 'Turn head slowly LEFT'
-        : 'Turn head slowly RIGHT',
-    directionIcon: targetAngle === 'left' ? 'arrow_back' : 'arrow_forward',
+    guidanceText: targetInstructions[targetAngle],
+    directionIcon: isLeftTarget ? 'arrow_back' : 'arrow_forward',
   };
 }
 
@@ -317,7 +330,10 @@ export async function detectFacePoseFromCanvas(
   // 0. Primary GPU/WASM Ensemble: MediaPipe 478-point 3D FaceLandmarker (VIDEO mode)
   // Skips full-frame pixel scan for drastically lower mobile CPU/lag.
   const mp = detectWithMediaPipe(canvas);
-  if (mp !== null) {
+  const isFullProfileStep = targetAngle === 'left_full' || targetAngle === 'right_full';
+  // For ~90° full profiles, if MediaPipe loses landmarks, fall through to our
+  // skin-cluster / side-profile silhouette detector below.
+  if (mp !== null && !(mp.faceCount === 0 && isFullProfileStep)) {
     if (mp.faceCount === 0) {
       const decision = buildPoseDecision({
         targetAngle,
@@ -385,21 +401,28 @@ export async function detectFacePoseFromCanvas(
       }
     }
 
-    // Fast sweet-spot pose gates with enter/exit hysteresis:
-    // Front: enter |yaw|<=15°, stay <=19° | Left/Right: enter 22°..76°, stay 18°..80°
-    // Supports both 3/4 (45°) and deeper side-profile (60°-75°) reference poses smoothly.
+    // 5-angle pose gates with natural variation & enter/exit hysteresis:
+    // Front: 0° ± 15° (stay ±18°)
+    // Partial Left/Right: ±35° ± 15° -> 20°..52° (stay 17°..56°)
+    // Full Left/Right: ±90° ± 20° (clear profile 55°..115°, stay 50°..120°)
     const degRounded = Math.round(mp.yawDeg);
     const absYaw = Math.abs(mp.yawDeg);
-    const frontMax = prevAligned && targetAngle === 'front' ? 19 : 15;
-    const sideMin = prevAligned && targetAngle !== 'front' ? 18 : 22;
-    const sideMax = prevAligned && targetAngle !== 'front' ? 80 : 76;
+    const frontMax = prevAligned && targetAngle === 'front' ? 18 : 15;
+    const partialMin = prevAligned && (targetAngle === 'left_partial' || targetAngle === 'right_partial') ? 17 : 20;
+    const partialMax = prevAligned && (targetAngle === 'left_partial' || targetAngle === 'right_partial') ? 56 : 52;
+    const fullMin = prevAligned && isFullProfileStep ? 50 : 55;
+    const fullMax = prevAligned && isFullProfileStep ? 120 : 115;
     const isTooFast = mp.yawVelocityDegPerSec > 65;
 
     const detectedAngle: FaceAngle | 'none' =
-      mp.yawDeg <= -sideMin && mp.yawDeg >= -sideMax
-        ? 'left'
-        : mp.yawDeg >= sideMin && mp.yawDeg <= sideMax
-        ? 'right'
+      mp.yawDeg <= -fullMin && mp.yawDeg >= -fullMax
+        ? 'left_full'
+        : mp.yawDeg >= fullMin && mp.yawDeg <= fullMax
+        ? 'right_full'
+        : mp.yawDeg <= -partialMin && mp.yawDeg >= -partialMax
+        ? 'left_partial'
+        : mp.yawDeg >= partialMin && mp.yawDeg <= partialMax
+        ? 'right_partial'
         : absYaw <= frontMax
         ? 'front'
         : 'none';
@@ -465,13 +488,13 @@ export async function detectFacePoseFromCanvas(
         guidedText = 'Center your face inside the oval';
         overridePopup = null;
         directionIcon = 'center_focus_strong';
-      } else if (absYaw > 80) {
+      } else if (absYaw > 115) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
         violation = 'WRONG_ANGLE';
-        guidedText = 'Turn back slightly toward camera';
-        overridePopup = `Turned too far (${fmtDeg(degRounded)}) — keep profile visible`;
+        guidedText = 'Turn back slightly so your side profile is visible';
+        overridePopup = `Turned too far (${fmtDeg(degRounded)}) — keep side profile visible`;
         directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
       } else if (Math.abs(mp.pitchDeg) > 30) {
         isProperFace = false;
@@ -512,13 +535,25 @@ export async function detectFacePoseFromCanvas(
         violation = 'WRONG_ANGLE';
         overridePopup = null;
         if (targetAngle === 'front') {
-          guidedText = 'Look straight at the camera';
+          guidedText = 'Look directly at the camera';
           directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
-        } else if (targetAngle === 'left') {
-          guidedText = 'Turn head slowly LEFT';
+        } else if (targetAngle === 'left_partial') {
+          guidedText =
+            detectedAngle === 'left_full'
+              ? 'Turn back slightly — 3/4 left view (~35°)'
+              : 'Turn slightly to your left (3/4 view)';
+          directionIcon = detectedAngle === 'left_full' ? 'arrow_forward' : 'arrow_back';
+        } else if (targetAngle === 'left_full') {
+          guidedText = 'Turn fully to your left (side profile)';
           directionIcon = 'arrow_back';
+        } else if (targetAngle === 'right_partial') {
+          guidedText =
+            detectedAngle === 'right_full'
+              ? 'Turn back slightly — 3/4 right view (~35°)'
+              : 'Turn slightly to your right (3/4 view)';
+          directionIcon = detectedAngle === 'right_full' ? 'arrow_back' : 'arrow_forward';
         } else {
-          guidedText = 'Turn head slowly RIGHT';
+          guidedText = 'Turn fully to your right (side profile)';
           directionIcon = 'arrow_forward';
         }
       }
@@ -655,7 +690,15 @@ export async function detectFacePoseFromCanvas(
         yawOffset = (nose.locations[0].x - eyeMidX) / (box.width * 0.42);
       }
       const detectedAngle: FaceAngle =
-        yawOffset < -0.11 ? 'left' : yawOffset > 0.11 ? 'right' : 'front';
+        yawOffset < -0.35
+          ? 'left_full'
+          : yawOffset < -0.11
+          ? 'left_partial'
+          : yawOffset > 0.35
+          ? 'right_full'
+          : yawOffset > 0.11
+          ? 'right_partial'
+          : 'front';
 
       const liveSignature = computeFaceSignature(ctx, w, h, box);
       const identitySimilarity = referenceSignature
@@ -890,7 +933,15 @@ export async function detectFacePoseFromCanvas(
   const yawOffset = Math.max(-1, Math.min(1, symmetryDiff * 2.1 + centerShiftX * 0.25));
   const isCentered = Math.abs(centerShiftX) <= 0.28;
   const detectedAngle: FaceAngle =
-    yawOffset < -0.09 ? 'left' : yawOffset > 0.09 ? 'right' : 'front';
+    yawOffset < -0.28 || (targetAngle === 'left_full' && yawOffset < -0.06)
+      ? 'left_full'
+      : yawOffset < -0.09
+      ? 'left_partial'
+      : yawOffset > 0.28 || (targetAngle === 'right_full' && yawOffset > 0.06)
+      ? 'right_full'
+      : yawOffset > 0.09
+      ? 'right_partial'
+      : 'front';
 
   const liveSignature = computeFaceSignature(ctx, w, h, estBox);
   const identitySimilarity = referenceSignature

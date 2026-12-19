@@ -74,7 +74,16 @@ export function drawSyntheticFacePose(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  const offsetX = angle === 'left' ? -18 : angle === 'right' ? 18 : 0;
+  const offsetX =
+    angle === 'left_full' || angle === 'left'
+      ? -24
+      : angle === 'left_partial'
+      ? -13
+      : angle === 'right_full' || angle === 'right'
+      ? 24
+      : angle === 'right_partial'
+      ? 13
+      : 0;
 
   // Shoulders
   ctx.fillStyle = '#005FCC';
@@ -128,9 +137,11 @@ export function buildSampleExtraction(
 ): FaceExtractionRecord {
   const folderPath = buildStudentFolderPath(department, batch, regNumber);
   const angles: Array<{ angle: FaceAngle; label: string }> = [
-    { angle: 'front', label: 'Front Pose' },
-    { angle: 'left', label: 'Left Profile' },
-    { angle: 'right', label: 'Right Profile' },
+    { angle: 'front', label: 'Front (0°)' },
+    { angle: 'left_partial', label: 'Partial Left (35°)' },
+    { angle: 'left_full', label: 'Full Left (90°)' },
+    { angle: 'right_partial', label: 'Partial Right (35°)' },
+    { angle: 'right_full', label: 'Full Right (90°)' },
   ];
 
   const frames: CapturedFaceFrame[] = angles.map(({ angle, label }, idx) => {

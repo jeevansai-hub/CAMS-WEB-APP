@@ -37,12 +37,13 @@ export const OnboardingCompleteScreen: React.FC = () => {
               Student onboarded
             </h1>
             <p className="font-body text-body-md text-on-surface-variant text-pretty">
-              {student.name} ({student.regNumber}) verified with 3 PNG face poses saved.
+              {student.name} ({student.regNumber}) verified with{' '}
+              {extraction?.frames.length ?? 5} PNG face poses saved.
             </p>
           </div>
 
           <Badge variant="success" icon="verified_user">
-            ECAP &amp; 3-PNG Face Ready
+            ECAP &amp; {extraction?.frames.length ?? 5}-PNG Face Ready
           </Badge>
 
           {extraction && (
