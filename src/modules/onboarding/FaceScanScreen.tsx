@@ -359,8 +359,8 @@ export const FaceScanScreen: React.FC = () => {
 
       const target = CAPTURE_ORDER[angleIdx];
       const isLeftSide = target.angle === 'left_full';
-      // Single source of truth: auto-capture and manual capture both enforce poseState.canCapture
-      if (cameraMode === 'camera' && !poseState.canCapture) {
+      // Auto-capture enforces poseState.canCapture; Manual mode is free-hand whenever 1 face is present
+      if (isAuto && cameraMode === 'camera' && !poseState.canCapture) {
         setPoseState((prev) => ({
           ...prev,
           popupAlert:
@@ -593,11 +593,11 @@ export const FaceScanScreen: React.FC = () => {
       }
       setHoldProgress((prev) => {
         if (poseState.canCapture) {
-          return Math.min(100, prev + 34);
+          return Math.min(100, prev + 45);
         }
         return Math.max(0, prev - 25);
       });
-    }, 100);
+    }, 80);
 
     return () => window.clearInterval(stepTimer);
   }, [
@@ -1204,27 +1204,34 @@ export const FaceScanScreen: React.FC = () => {
                 {holdProgress > 0 && (
                   <div className="w-full h-1.5 bg-white/30 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-success transition-all duration-200"
+                      className="h-full bg-success transition-all duration-150"
                       style={{ width: `${holdProgress}%` }}
                     />
                   </div>
                 )}
                 <div
                   aria-live="polite"
-                  className={`px-sm py-1.5 rounded-lg backdrop-blur-sm flex items-center justify-center gap-xs shadow-sm ${
+                  className={`px-sm py-1.5 rounded-lg backdrop-blur-sm flex items-center justify-between gap-xs shadow-sm ${
                     isHardBlocked
                       ? 'bg-error/95 text-white'
-                      : poseState.isAligned
+                      : poseState.canCapture
                       ? 'bg-success/95 text-white'
                       : 'bg-[#123047]/90 text-white'
                   }`}
                 >
-                  <Icon name={poseState.directionIcon} className="text-[16px] shrink-0" />
-                  <span className="font-label text-[12px] truncate">
-                    {holdProgress > 0
-                      ? `Perfect! Hold still… (${holdProgress}%)`
-                      : poseState.guidanceText}
-                  </span>
+                  <div className="flex items-center gap-xs min-w-0">
+                    <Icon name={poseState.directionIcon} className="text-[16px] shrink-0" />
+                    <span className="font-label text-[12px] truncate">
+                      {holdProgress > 0
+                        ? `Perfect! Hold still… (${holdProgress}%)`
+                        : poseState.guidanceText}
+                    </span>
+                  </div>
+                  {!autoTake && poseState.faceDetected && (
+                    <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/20 shrink-0 tabular-nums">
+                      {poseState.acceptanceScore ?? 0}%
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -1258,32 +1265,35 @@ export const FaceScanScreen: React.FC = () => {
 
             <div
               className={`rounded-md py-1.5 px-xs border font-mono text-[11px] font-semibold tabular-nums transition-colors ${
-                poseState.isProperFace && poseState.isAligned
+                (poseState.acceptanceScore ?? 0) >= 75
                   ? 'bg-success-container border-success/40 text-success'
-                  : Math.abs(poseState.yawDeg ?? 0) > 80
-                  ? 'bg-error-container border-error text-error'
-                  : 'bg-primary-container border-outline text-primary'
+                  : (poseState.acceptanceScore ?? 0) >= 45
+                  ? 'bg-warning-container border-warning/40 text-warning'
+                  : 'bg-error-container border-error/40 text-error'
               }`}
             >
-              Yaw:{' '}
-              {poseState.yawDeg !== undefined
-                ? `${poseState.yawDeg > 0 ? `+${poseState.yawDeg}` : poseState.yawDeg}°`
-                : '0°'}
+              Match: {poseState.acceptanceScore ?? 0}%
             </div>
 
             <div
               className={`rounded-md py-1.5 px-xs border font-label text-[11px] transition-colors ${
-                poseState.brightnessScore < 22
+                poseState.brightnessScore < 18
                   ? 'bg-error-container border-error text-error font-semibold'
-                  : poseState.sharpnessScore < 14
+                  : poseState.sharpnessScore < 12
+                  ? 'bg-warning-container border-warning/50 text-warning font-semibold'
+                  : targetAngle === 'front' && poseState.eyesOpen === false
                   ? 'bg-warning-container border-warning/50 text-warning font-semibold'
                   : 'bg-success-container border-success/30 text-success'
               }`}
             >
-              {poseState.brightnessScore < 22
+              {poseState.brightnessScore < 18
                 ? 'Too Dark'
-                : poseState.sharpnessScore < 14
+                : poseState.sharpnessScore < 12
                 ? 'Hold Still'
+                : targetAngle === 'front' && poseState.eyesOpen === false
+                ? 'Open Eyes'
+                : targetAngle === 'front'
+                ? 'Eyes Open ✓'
                 : 'Clear ✓'}
             </div>
           </div>
@@ -1296,10 +1306,10 @@ export const FaceScanScreen: React.FC = () => {
               targetAngle === 'left_full' || targetAngle === 'left'
                 ? ((-110 + 110) / 220) * 100
                 : targetAngle === 'right_full' || targetAngle === 'right'
-                ? ((50 + 110) / 220) * 100
-                : ((-15 + 110) / 220) * 100;
+                ? ((35 + 110) / 220) * 100
+                : ((-16 + 110) / 220) * 100;
             const zoneWidthPct =
-              targetAngle === 'front' ? (30 / 220) * 100 : (60 / 220) * 100;
+              targetAngle === 'front' ? (32 / 220) * 100 : (75 / 220) * 100;
             return (
               <div
                 aria-label="Live yaw angle meter"
@@ -1448,27 +1458,33 @@ export const FaceScanScreen: React.FC = () => {
                 <button
                   type="button"
                   disabled={
-                    isHardBlocked ||
-                    (cameraMode === 'camera' && !poseState.canCapture)
+                    poseState.faceCount > 1 ||
+                    poseState.violation === 'IDENTITY_MISMATCH' ||
+                    (autoTake && cameraMode === 'camera' && !poseState.canCapture) ||
+                    (!autoTake && cameraMode === 'camera' && !poseState.faceDetected)
                   }
                   onClick={() => captureAngle(activeAngleIdx, false)}
                   className={`w-full min-h-[52px] px-xl rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                    poseState.canCapture
+                    poseState.canCapture || (!autoTake && (poseState.acceptanceScore ?? 0) >= 75)
                       ? 'bg-success text-on-primary'
+                      : !autoTake && (poseState.acceptanceScore ?? 0) >= 45
+                      ? 'bg-warning text-white'
                       : 'bg-primary text-on-primary'
                   }`}
                 >
                   <Icon name="photo_camera" className="text-[20px]" />
                   <span>
-                    {isHardBlocked
-                      ? 'Resolve alert to capture'
+                    {poseState.faceCount > 1
+                      ? `${poseState.faceCount} Faces detected — 1 student only`
+                      : poseState.violation === 'IDENTITY_MISMATCH'
+                      ? 'Same student required'
                       : autoTake && cameraMode === 'camera'
                       ? poseState.canCapture
                         ? `Hold still… Auto-capturing ${currentTarget.shortLabel}`
                         : `Waiting for ${currentTarget.label}…`
-                      : poseState.canCapture
-                      ? `Capture ${currentTarget.label} PNG`
-                      : `Align ${currentTarget.label} to capture`}
+                      : cameraMode === 'camera'
+                      ? `Capture ${currentTarget.shortLabel} · ${poseState.acceptanceScore ?? 0}% Match`
+                      : `Capture ${currentTarget.label} PNG`}
                   </span>
                 </button>
 

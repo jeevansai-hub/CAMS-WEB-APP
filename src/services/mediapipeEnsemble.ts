@@ -6,6 +6,7 @@ export interface MediaPipePoseResult {
   pitchDeg: number;
   rollDeg: number;
   yawVelocityDegPerSec: number;
+  eyesOpen: boolean;
   faceBox?: { x: number; y: number; width: number; height: number };
   landmarkSignature: number[] | null;
 }
@@ -186,6 +187,7 @@ export function detectWithMediaPipe(
         pitchDeg: 0,
         rollDeg: 0,
         yawVelocityDegPerSec: 0,
+        eyesOpen: true,
         landmarkSignature: null,
       };
     }
@@ -243,12 +245,27 @@ export function detectWithMediaPipe(
     const pOut = pitchFilter!.filter(nowMs, pitchDeg);
     const rOut = rollFilter!.filter(nowMs, rollDeg);
 
+    // Lightweight Eye Aspect Ratio (EAR) check using existing 478 landmarks
+    let eyesOpen = true;
+    if (landmarks.length >= 468) {
+      const d2 = (a: number, b: number) => {
+        const p1 = landmarks[a];
+        const p2 = landmarks[b];
+        if (!p1 || !p2) return 0;
+        return Math.hypot(p1.x - p2.x, p1.y - p2.y);
+      };
+      const leftEar = d2(159, 145) / Math.max(0.005, d2(33, 133));
+      const rightEar = d2(386, 374) / Math.max(0.005, d2(362, 263));
+      eyesOpen = (leftEar + rightEar) / 2 >= 0.13;
+    }
+
     return {
       faceCount,
       yawDeg: Number(yOut.value.toFixed(1)),
       pitchDeg: Number(pOut.value.toFixed(1)),
       rollDeg: Number(rOut.value.toFixed(1)),
       yawVelocityDegPerSec: Number(Math.abs(yOut.velocity).toFixed(1)),
+      eyesOpen,
       faceBox: {
         x: Math.max(0, minX),
         y: Math.max(0, minY),

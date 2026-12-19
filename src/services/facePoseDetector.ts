@@ -40,6 +40,8 @@ export interface PoseDetectionResult {
   identitySimilarity: number | null;
   liveSignature: number[] | null;
   faceBox?: { x: number; y: number; width: number; height: number };
+  acceptanceScore?: number; // 0-100 live readiness percentage for Manual & Auto modes
+  eyesOpen?: boolean;
 }
 
 interface NativeDetectedFace {
@@ -201,7 +203,7 @@ function buildPoseDecision(params: {
     };
   }
 
-  if (brightnessScore < 22) {
+  if (brightnessScore < 18) {
     return {
       isAligned: false,
       isProperFace: false,
@@ -213,7 +215,7 @@ function buildPoseDecision(params: {
     };
   }
 
-  if (brightnessScore > 95) {
+  if (brightnessScore > 96) {
     return {
       isAligned: false,
       isProperFace: false,
@@ -225,7 +227,7 @@ function buildPoseDecision(params: {
     };
   }
 
-  if (sharpnessScore < 14) {
+  if (sharpnessScore < 12) {
     return {
       isAligned: false,
       isProperFace: false,
@@ -327,9 +329,9 @@ function classifyYawDeg(
   prevAligned: boolean
 ): FaceAngle | 'none' {
   const absYaw = Math.abs(yawDeg);
-  const frontMax = prevAligned && targetAngle === 'front' ? 18 : 15;
+  const frontMax = prevAligned && targetAngle === 'front' ? 20 : 16;
   const sideMin =
-    prevAligned && (targetAngle === 'left_full' || targetAngle === 'right_full') ? 44 : 50;
+    prevAligned && (targetAngle === 'left_full' || targetAngle === 'right_full') ? 30 : 35;
   const sideMax =
     prevAligned && (targetAngle === 'left_full' || targetAngle === 'right_full') ? 115 : 110;
 
@@ -337,6 +339,46 @@ function classifyYawDeg(
   if (yawDeg >= sideMin && yawDeg <= sideMax) return 'right_full';
   if (absYaw <= frontMax) return 'front';
   return 'none';
+}
+
+function computeAcceptanceScore(params: {
+  faceCount: number;
+  targetAngle: FaceAngle;
+  yawDeg: number;
+  brightnessScore: number;
+  sharpnessScore: number;
+  isCentered: boolean;
+  eyesOpen?: boolean;
+}): number {
+  const { faceCount, targetAngle, yawDeg, brightnessScore, sharpnessScore, isCentered, eyesOpen } = params;
+  if (faceCount !== 1) return 0;
+
+  let posePts = 0;
+  if (targetAngle === 'front') {
+    const absY = Math.abs(yawDeg);
+    posePts = absY <= 10 ? 45 : absY <= 16 ? 40 : Math.max(5, Math.round(40 - (absY - 16) * 1.1));
+  } else if (targetAngle === 'left_full' || targetAngle === 'left') {
+    if (yawDeg <= -45 && yawDeg >= -100) posePts = 45;
+    else if (yawDeg <= -35 && yawDeg > -45) posePts = 40;
+    else if (yawDeg < -10 && yawDeg > -35) posePts = Math.round(18 + ((-yawDeg - 10) / 25) * 20);
+    else posePts = 6;
+  } else {
+    if (yawDeg >= 45 && yawDeg <= 100) posePts = 45;
+    else if (yawDeg >= 35 && yawDeg < 45) posePts = 40;
+    else if (yawDeg > 10 && yawDeg < 35) posePts = Math.round(18 + ((yawDeg - 10) / 25) * 20);
+    else posePts = 6;
+  }
+
+  const sharpPts = Math.min(25, Math.max(4, Math.round((sharpnessScore / 45) * 25)));
+  const lightPts =
+    brightnessScore >= 30 && brightnessScore <= 88
+      ? 15
+      : brightnessScore >= 18 && brightnessScore <= 95
+      ? 11
+      : 4;
+  const framePts = (isCentered ? 10 : 5) + (targetAngle === 'front' && eyesOpen === false ? 0 : 5);
+
+  return Math.min(99, Math.max(8, posePts + sharpPts + lightPts + framePts));
 }
 
 export async function detectFacePoseFromCanvas(
@@ -383,6 +425,8 @@ export async function detectFacePoseFromCanvas(
         sharpnessScore,
         identitySimilarity: null,
         liveSignature: null,
+        acceptanceScore: 0,
+        eyesOpen: true,
         ...decision,
       };
     }
@@ -430,7 +474,7 @@ export async function detectFacePoseFromCanvas(
     // Front: -15°..+15° | Left side: -50°..-110° | Right side: +50°..+110°
     const degRounded = Math.round(mp.yawDeg);
     const absYaw = Math.abs(mp.yawDeg);
-    const isTooFast = mp.yawVelocityDegPerSec > 65;
+    const isTooFast = mp.yawVelocityDegPerSec > 80;
 
     const detectedAngle = classifyYawDeg(mp.yawDeg, targetAngle, prevAligned);
     const yawOffset = Math.max(-1, Math.min(1, mp.yawDeg / 90));
@@ -503,7 +547,7 @@ export async function detectFacePoseFromCanvas(
         guidedText = 'Turn back slightly so your side profile is visible';
         overridePopup = `Turned too far (${fmtDeg(degRounded)}) — keep side profile visible`;
         directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
-      } else if (Math.abs(mp.pitchDeg) > 30) {
+      } else if (Math.abs(mp.pitchDeg) > 35) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
@@ -511,7 +555,7 @@ export async function detectFacePoseFromCanvas(
         guidedText = mp.pitchDeg > 0 ? 'Lift chin slightly level' : 'Lower chin slightly level';
         overridePopup = null;
         directionIcon = 'warning';
-      } else if (Math.abs(mp.rollDeg) > 28) {
+      } else if (Math.abs(mp.rollDeg) > 32) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
@@ -519,6 +563,14 @@ export async function detectFacePoseFromCanvas(
         guidedText = 'Keep head upright & level';
         overridePopup = null;
         directionIcon = 'warning';
+      } else if (targetAngle === 'front' && !mp.eyesOpen) {
+        isProperFace = false;
+        isAligned = false;
+        canCapture = false;
+        violation = 'WRONG_ANGLE';
+        guidedText = 'Keep both eyes open & look at camera';
+        overridePopup = null;
+        directionIcon = 'center_focus_strong';
       } else if (detectedAngle === targetAngle && isCentered && isTooFast) {
         isProperFace = false;
         isAligned = true;
@@ -546,19 +598,29 @@ export async function detectFacePoseFromCanvas(
           directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
         } else if (targetAngle === 'left_full' || targetAngle === 'left') {
           guidedText =
-            mp.yawDeg < -15 && mp.yawDeg > -50
-              ? 'Turn further left until side view is clear'
+            mp.yawDeg < -16 && mp.yawDeg > -35
+              ? 'Turn slightly more left'
               : 'Turn head left until side of face is visible';
           directionIcon = 'arrow_back';
         } else {
           guidedText =
-            mp.yawDeg > 15 && mp.yawDeg < 50
-              ? 'Turn further right until side view is clear'
+            mp.yawDeg > 16 && mp.yawDeg < 35
+              ? 'Turn slightly more right'
               : 'Turn head right until other side is visible';
           directionIcon = 'arrow_forward';
         }
       }
     }
+
+    const acceptanceScore = computeAcceptanceScore({
+      faceCount: mp.faceCount,
+      targetAngle,
+      yawDeg: mp.yawDeg,
+      brightnessScore,
+      sharpnessScore,
+      isCentered,
+      eyesOpen: mp.eyesOpen,
+    });
 
     return {
       faceCount: mp.faceCount,
@@ -574,6 +636,8 @@ export async function detectFacePoseFromCanvas(
       identitySimilarity,
       liveSignature,
       faceBox: box,
+      acceptanceScore,
+      eyesOpen: mp.eyesOpen,
       isAligned,
       isProperFace,
       canCapture,
@@ -723,6 +787,16 @@ export async function detectFacePoseFromCanvas(
         sharpnessScore,
         identitySimilarity,
         liveSignature,
+        acceptanceScore: computeAcceptanceScore({
+          faceCount,
+          targetAngle,
+          yawDeg: estYawDeg,
+          brightnessScore,
+          sharpnessScore,
+          isCentered,
+          eyesOpen: true,
+        }),
+        eyesOpen: true,
         faceBox: {
           x: box.x / w,
           y: box.y / h,
@@ -964,6 +1038,16 @@ export async function detectFacePoseFromCanvas(
       width: estBox.width / w,
       height: estBox.height / h,
     },
+    acceptanceScore: computeAcceptanceScore({
+      faceCount,
+      targetAngle,
+      yawDeg: estYawDeg,
+      brightnessScore,
+      sharpnessScore,
+      isCentered,
+      eyesOpen: true,
+    }),
+    eyesOpen: true,
     ...decision,
   };
 }
