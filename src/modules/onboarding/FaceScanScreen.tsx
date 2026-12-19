@@ -111,6 +111,7 @@ export const FaceScanScreen: React.FC = () => {
   const inFlightUploadsRef = useRef<
     Partial<Record<FaceAngle, Promise<CapturedFaceFrame>>>
   >({});
+  const lastCaptureAtRef = useRef(0);
 
   const stopActiveStream = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -336,7 +337,7 @@ export const FaceScanScreen: React.FC = () => {
         { key: `${folderPath}/${student.regNumber}_scan.webm`, contentType: 'video/webm' },
         { key: `${folderPath}/extraction_metadata.json`, contentType: 'application/json' },
       ],
-      900
+      604800
     );
   }, [student, folderPath]);
 
@@ -344,6 +345,9 @@ export const FaceScanScreen: React.FC = () => {
     (angleIdx: number, isAuto = false) => {
       if (!student) return;
       if (poseState.faceCount > 1 || poseState.violation === 'IDENTITY_MISMATCH') {
+        return;
+      }
+      if (isAuto && performance.now() - lastCaptureAtRef.current < 450) {
         return;
       }
 
@@ -385,12 +389,14 @@ export const FaceScanScreen: React.FC = () => {
 
       const sig = computeFaceSignature(ctx, canvas.width, canvas.height);
       if (cameraMode === 'camera' && poseState.faceDetected) {
+        const currentDeg = poseState.yawDeg ?? Math.round(poseState.yawOffset * 55);
         const duplicateSlot = CAPTURE_ORDER.find((other) => {
           if (other.angle === target.angle) return false;
           const prevFrame = frames[other.angle];
           if (!prevFrame || prevFrame.yawOffset === undefined) return false;
+          const prevDeg = Math.round(prevFrame.yawOffset * 55);
           return (
-            Math.abs(prevFrame.yawOffset - poseState.yawOffset) < 0.04 &&
+            Math.abs(prevDeg - currentDeg) < 18 ||
             prevFrame.detectedAngle === poseState.detectedAngle
           );
         });
@@ -400,8 +406,8 @@ export const FaceScanScreen: React.FC = () => {
             violation: 'WRONG_ANGLE',
             canCapture: false,
             isAligned: false,
-            popupAlert: `Duplicate angle blocked — ${duplicateSlot.label} already used this orientation`,
-            guidanceText: `Move head distinctly to ${target.label} before capturing`,
+            popupAlert: `Duplicate angle blocked — ${duplicateSlot.label} is too close (< 18° apart)`,
+            guidanceText: `Turn further to a distinct ${target.label} pose`,
             directionIcon: 'warning',
           }));
           return;
@@ -457,15 +463,25 @@ export const FaceScanScreen: React.FC = () => {
         capturedAt: nowTime,
       };
 
+      lastCaptureAtRef.current = performance.now();
       setHoldProgress(0);
-      setLastCapturedBanner(
-        `${isAuto ? 'Auto-captured' : 'Captured'} ${target.label} PNG ✓`
-      );
 
       setFrames((prev) => {
         const next = { ...prev, [target.angle]: captured };
         const nextMissing = CAPTURE_ORDER.findIndex((a) => !next[a.angle]);
-        if (nextMissing !== -1) setActiveAngleIdx(nextMissing);
+        if (nextMissing !== -1) {
+          setActiveAngleIdx(nextMissing);
+          const nextTarget = CAPTURE_ORDER[nextMissing];
+          const arrowCue =
+            nextTarget.angle === 'left'
+              ? 'Now turn LEFT ← (-45°)'
+              : nextTarget.angle === 'right'
+              ? 'Now turn RIGHT → (+45°)'
+              : 'Now look STRAIGHT (0°)';
+          setLastCapturedBanner(`${target.label} saved ✓ · ${arrowCue}`);
+        } else {
+          setLastCapturedBanner('All 3 unique poses captured ✓');
+        }
         return next;
       });
 
@@ -484,9 +500,14 @@ export const FaceScanScreen: React.FC = () => {
       cameraMode,
       facing,
       folderPath,
+      frames,
       logScanViolation,
+      poseState.detectedAngle,
       poseState.faceCount,
+      poseState.faceDetected,
       poseState.violation,
+      poseState.yawDeg,
+      poseState.yawOffset,
       student,
     ]
   );
