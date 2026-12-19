@@ -277,8 +277,8 @@ function buildPoseDecision(params: {
       popupAlert: null,
       guidanceText:
         detectedAngle === 'left'
-          ? 'Turn head slightly right to face center'
-          : 'Turn head slightly left to face center',
+          ? 'Turn back slightly right to look straight'
+          : 'Turn back slightly left to look straight',
       directionIcon: detectedAngle === 'left' ? 'arrow_forward' : 'arrow_back',
     };
   }
@@ -291,8 +291,8 @@ function buildPoseDecision(params: {
     popupAlert: null,
     guidanceText:
       targetAngle === 'left'
-        ? 'Turn head left toward -45°'
-        : 'Turn head right toward +45°',
+        ? 'Turn head slowly LEFT'
+        : 'Turn head slowly RIGHT',
     directionIcon: targetAngle === 'left' ? 'arrow_back' : 'arrow_forward',
   };
 }
@@ -351,11 +351,13 @@ export async function detectFacePoseFromCanvas(
     const boxCenterY = box.y + box.height / 2;
     const centerShiftX = (boxCenterX - 0.5) * 2;
     const centerShiftY = (boxCenterY - 0.5) * 2;
+    const isTooFar = box.width < 0.18 || box.height < 0.20;
+    const isTooClose = box.width > 0.82 || box.height > 0.86;
     const isCentered =
       Math.abs(centerShiftX) <= 0.36 &&
-      Math.abs(centerShiftY) <= 0.38 &&
-      box.width >= 0.14 &&
-      box.height >= 0.16;
+      Math.abs(centerShiftY) <= 0.36 &&
+      !isTooFar &&
+      !isTooClose;
 
     if (ctx) {
       const bx = Math.max(0, Math.floor(box.x * w));
@@ -438,13 +440,37 @@ export async function detectFacePoseFromCanvas(
     let directionIcon = decision.directionIcon;
 
     if (mp.faceCount === 1 && violation !== 'IDENTITY_MISMATCH' && violation !== 'POOR_LIGHTING' && violation !== 'OVEREXPOSED' && violation !== 'BLUR_DETECTED') {
-      if (absYaw > 68) {
+      if (isTooFar) {
+        isProperFace = false;
+        isAligned = false;
+        canCapture = false;
+        violation = 'OFF_CENTER';
+        guidedText = 'Move closer to the camera';
+        overridePopup = null;
+        directionIcon = 'center_focus_strong';
+      } else if (isTooClose) {
+        isProperFace = false;
+        isAligned = false;
+        canCapture = false;
+        violation = 'OFF_CENTER';
+        guidedText = 'Step back slightly from camera';
+        overridePopup = null;
+        directionIcon = 'center_focus_strong';
+      } else if (!isCentered && Math.abs(centerShiftY) > 0.36) {
+        isProperFace = false;
+        isAligned = false;
+        canCapture = false;
+        violation = 'OFF_CENTER';
+        guidedText = 'Center your face inside the oval';
+        overridePopup = null;
+        directionIcon = 'center_focus_strong';
+      } else if (absYaw > 68) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
         violation = 'WRONG_ANGLE';
-        guidedText = `Too far sideways (${fmtDeg(degRounded)}) · Turn slightly back`;
-        overridePopup = `Over-rotated (${fmtDeg(degRounded)}) — keep head within ±64°`;
+        guidedText = 'Turn back slightly — half-turn only';
+        overridePopup = `Over-rotated (${fmtDeg(degRounded)}) — turn back slightly toward camera`;
         directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
       } else if (Math.abs(mp.pitchDeg) > 30) {
         isProperFace = false;
@@ -459,7 +485,7 @@ export async function detectFacePoseFromCanvas(
         isAligned = false;
         canCapture = false;
         violation = 'WRONG_ANGLE';
-        guidedText = 'Keep head upright';
+        guidedText = 'Keep head upright & level';
         overridePopup = null;
         directionIcon = 'warning';
       } else if (detectedAngle === targetAngle && isCentered && isTooFast) {
@@ -468,11 +494,10 @@ export async function detectFacePoseFromCanvas(
         canCapture = false;
         violation = 'NONE';
         overridePopup = null;
-        guidedText = `Slow down & hold still (${fmtDeg(degRounded)})`;
+        guidedText = 'Slow down — turn gently';
         directionIcon = 'center_focus_strong';
       } else if (detectedAngle === targetAngle && isCentered) {
-        const targetStr = targetAngle === 'front' ? '0°' : targetAngle === 'left' ? '-45°' : '+45°';
-        guidedText = `HOLD STILL · ${fmtDeg(degRounded)} (${targetStr}) ✓`;
+        guidedText = 'Perfect! Hold still…';
         isProperFace = true;
         isAligned = true;
         canCapture = true;
@@ -486,13 +511,13 @@ export async function detectFacePoseFromCanvas(
         violation = 'WRONG_ANGLE';
         overridePopup = null;
         if (targetAngle === 'front') {
-          guidedText = `LOOK STRAIGHT · 0° (now ${fmtDeg(degRounded)})`;
+          guidedText = 'Look straight at the camera';
           directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
         } else if (targetAngle === 'left') {
-          guidedText = `← TURN LEFT · -45° (now ${fmtDeg(degRounded)})`;
+          guidedText = 'Turn head slowly LEFT';
           directionIcon = 'arrow_back';
         } else {
-          guidedText = `TURN RIGHT → · +45° (now ${fmtDeg(degRounded)})`;
+          guidedText = 'Turn head slowly RIGHT';
           directionIcon = 'arrow_forward';
         }
       }

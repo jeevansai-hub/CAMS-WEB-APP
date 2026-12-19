@@ -60,6 +60,7 @@ export const FaceScanScreen: React.FC = () => {
   const [facing, setFacing] = useState<CameraFacing>('user');
   const [autoTake, setAutoTake] = useState(true);
   const [holdProgress, setHoldProgress] = useState(0);
+  const [captureFlash, setCaptureFlash] = useState(false);
   const [lastCapturedBanner, setLastCapturedBanner] = useState<string | null>(null);
 
   const [cameraMode, setCameraMode] = useState<'loading' | 'camera' | 'synthetic'>('loading');
@@ -474,14 +475,16 @@ export const FaceScanScreen: React.FC = () => {
           const nextTarget = CAPTURE_ORDER[nextMissing];
           const arrowCue =
             nextTarget.angle === 'left'
-              ? 'Now turn LEFT ← (-45°)'
+              ? 'Now turn head LEFT'
               : nextTarget.angle === 'right'
-              ? 'Now turn RIGHT → (+45°)'
-              : 'Now look STRAIGHT (0°)';
-          setLastCapturedBanner(`${target.label} saved ✓ · ${arrowCue}`);
+              ? 'Now turn head RIGHT'
+              : 'Now look STRAIGHT';
+          setLastCapturedBanner(`${target.label.split(' ')[0]} saved ✓ · ${arrowCue}`);
         } else {
-          setLastCapturedBanner('All 3 unique poses captured ✓');
+          setLastCapturedBanner('All 3 angles captured ✓');
         }
+        setCaptureFlash(true);
+        window.setTimeout(() => setCaptureFlash(false), 260);
         return next;
       });
 
@@ -924,7 +927,17 @@ export const FaceScanScreen: React.FC = () => {
             }`}
           >
             <div className="flex items-center gap-sm min-w-0">
-              <span className="w-8 h-8 rounded-full bg-surface border border-outline/60 inline-flex items-center justify-center shrink-0">
+              <span
+                className={`w-9 h-9 rounded-full bg-surface border border-outline/60 inline-flex items-center justify-center shrink-0 ${
+                  poseState.isProperFace && poseState.isAligned
+                    ? 'text-success'
+                    : targetAngle === 'left'
+                    ? 'chevron-sweep-left text-primary'
+                    : targetAngle === 'right'
+                    ? 'chevron-sweep-right text-primary'
+                    : 'text-primary'
+                }`}
+              >
                 <Icon
                   name={
                     isHardBlocked
@@ -943,19 +956,19 @@ export const FaceScanScreen: React.FC = () => {
               <div className="flex flex-col min-w-0">
                 <span className="font-label text-[13px] font-semibold truncate">
                   {targetAngle === 'front'
-                    ? 'Step 1/3 · Look Straight (0°)'
+                    ? 'Step 1 of 3 · Look Straight'
                     : targetAngle === 'left'
-                    ? 'Step 2/3 · Turn Slowly LEFT (-45°)'
-                    : 'Step 3/3 · Turn Slowly RIGHT (+45°)'}
+                    ? 'Step 2 of 3 · Turn Head Left'
+                    : 'Step 3 of 3 · Turn Head Right'}
                 </span>
                 <span className="font-caption text-[11px] opacity-90 truncate">
                   {poseState.isProperFace && poseState.isAligned
-                    ? 'Hold still for instant sharp capture…'
+                    ? 'Perfect! Hold still for auto-capture…'
                     : targetAngle === 'front'
-                    ? 'Keep face centered & eyes looking at lens'
+                    ? 'Center face in the oval & look at the camera'
                     : targetAngle === 'left'
-                    ? 'Turn head slightly left, keep both shoulders relaxed'
-                    : 'Turn head slightly right, keep both shoulders relaxed'}
+                    ? 'Turn gently left until the oval ring turns green'
+                    : 'Turn gently right until the oval ring turns green'}
                 </span>
               </div>
             </div>
@@ -987,39 +1000,96 @@ export const FaceScanScreen: React.FC = () => {
               }`}
             />
 
-            {/* Big Directional Arrow Overlay for Left / Center / Right */}
+            {/* Animated Sweeping Directional Guide Chevrons */}
             {!allCaptured && !isHardBlocked && (
               <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full flex items-center justify-center shadow-md transition-all ${
+                className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-10 flex items-center justify-center transition-all ${
                   poseState.isProperFace && poseState.isAligned
-                    ? 'left-1/2 -translate-x-1/2 bg-success text-white'
+                    ? 'left-1/2 -translate-x-1/2 w-11 h-11 rounded-full bg-success/95 text-white shadow-lg scale-105'
                     : targetAngle === 'left'
-                    ? 'left-2 bg-primary/90 text-white animate-pulse'
+                    ? 'left-2 px-2 py-1.5 rounded-full bg-primary/90 text-white shadow-md chevron-sweep-left'
                     : targetAngle === 'right'
-                    ? 'right-2 bg-primary/90 text-white animate-pulse'
-                    : 'left-1/2 -translate-x-1/2 bg-primary/85 text-white'
+                    ? 'right-2 px-2 py-1.5 rounded-full bg-primary/90 text-white shadow-md chevron-sweep-right'
+                    : 'left-1/2 -translate-x-1/2 w-10 h-10 rounded-full bg-primary/80 text-white shadow-md scan-guide-pulse'
                 }`}
               >
-                <Icon
-                  name={
-                    poseState.isProperFace && poseState.isAligned
-                      ? 'check'
-                      : targetAngle === 'left'
-                      ? 'west'
-                      : targetAngle === 'right'
-                      ? 'east'
-                      : 'filter_center_focus'
-                  }
-                  className="text-[22px]"
-                />
+                {poseState.isProperFace && poseState.isAligned ? (
+                  <Icon name="check" className="text-[24px]" />
+                ) : targetAngle === 'left' ? (
+                  <span className="inline-flex items-center -space-x-2">
+                    <Icon name="chevron_left" className="text-[22px]" />
+                    <Icon name="chevron_left" className="text-[22px] opacity-70" />
+                  </span>
+                ) : targetAngle === 'right' ? (
+                  <span className="inline-flex items-center -space-x-2">
+                    <Icon name="chevron_right" className="text-[22px] opacity-70" />
+                    <Icon name="chevron_right" className="text-[22px]" />
+                  </span>
+                ) : (
+                  <Icon name="filter_center_focus" className="text-[22px]" />
+                )}
               </div>
             )}
 
-            {/* Green / Red Dynamic Oval Rounding Face Guide */}
+            {/* Animated SVG Oval Lock-On Ring (Progress Arc + Color State) */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 300 338"
+              className="pointer-events-none absolute inset-0 w-full h-full z-10"
+            >
+              <ellipse
+                cx="150"
+                cy="169"
+                rx="108"
+                ry="134"
+                fill="none"
+                stroke={
+                  allCaptured
+                    ? '#168759'
+                    : isHardBlocked
+                    ? '#C83C4A'
+                    : poseState.isProperFace && poseState.isAligned
+                    ? '#168759'
+                    : poseState.faceDetected
+                    ? '#D9822B'
+                    : '#1F6FA8'
+                }
+                strokeWidth="3"
+                strokeDasharray={poseState.faceDetected || allCaptured ? 'none' : '8 6'}
+                className={!poseState.faceDetected && !allCaptured ? 'scan-guide-pulse' : ''}
+                opacity={0.85}
+              />
+              {holdProgress > 0 && !allCaptured && (
+                <ellipse
+                  cx="150"
+                  cy="169"
+                  rx="108"
+                  ry="134"
+                  fill="none"
+                  stroke="#168759"
+                  strokeWidth="5.5"
+                  strokeLinecap="round"
+                  strokeDasharray="764"
+                  strokeDashoffset={764 - (764 * Math.min(100, holdProgress)) / 100}
+                  transform="rotate(-90 150 169)"
+                  className="transition-[stroke-dashoffset] duration-150 ease-out"
+                />
+              )}
+            </svg>
+
+            {/* Crisp Shutter Flash Feedback on Capture */}
+            {captureFlash && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-20 bg-white capture-flash"
+              />
+            )}
+
+            {/* Subtle Guide Border Fallback */}
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-10 inset-y-8 rounded-[999px] border-2 transition-all duration-200 ${guideBorderClass}`}
+              className={`pointer-events-none absolute inset-x-10 inset-y-8 rounded-[999px] border border-transparent transition-all duration-200 ${guideBorderClass} opacity-0`}
             />
 
             {/* Live Tracked Face Extraction Bounding Box */}
@@ -1087,7 +1157,7 @@ export const FaceScanScreen: React.FC = () => {
                   <Icon name={poseState.directionIcon} className="text-[16px] shrink-0" />
                   <span className="font-label text-[12px] truncate">
                     {holdProgress > 0
-                      ? `Hold position… Stay still (${holdProgress}%)`
+                      ? `Perfect! Hold still… (${holdProgress}%)`
                       : poseState.guidanceText}
                   </span>
                 </div>
@@ -1190,10 +1260,10 @@ export const FaceScanScreen: React.FC = () => {
                     }`}
                   />
                 </div>
-                <div className="flex justify-between text-[9px] font-mono text-on-surface-variant">
-                  <span>-45° L</span>
-                  <span>0° Center</span>
-                  <span>+45° R</span>
+                <div className="flex justify-between text-[10px] font-label text-on-surface-variant">
+                  <span>← Left</span>
+                  <span>Center</span>
+                  <span>Right →</span>
                 </div>
               </div>
             );
