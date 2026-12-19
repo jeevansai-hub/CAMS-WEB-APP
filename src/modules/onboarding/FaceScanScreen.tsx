@@ -30,20 +30,16 @@ import type { CapturedFaceFrame, FaceAngle, FaceExtractionRecord } from '@/state
 type CaptureWorkflow = 'photo3' | 'videokyc';
 type CameraFacing = 'user' | 'environment';
 
-const ANGLES: Array<{ angle: FaceAngle; label: string; shortLabel: string; degTag: string }> = [
-  { angle: 'left_full', label: 'Full Left (~90°)', shortLabel: 'L 90°', degTag: '-90°' },
-  { angle: 'left_partial', label: 'Partial Left (~35°)', shortLabel: 'L 35°', degTag: '-35°' },
-  { angle: 'front', label: 'Front (0°)', shortLabel: 'Front', degTag: '0°' },
-  { angle: 'right_partial', label: 'Partial Right (~35°)', shortLabel: 'R 35°', degTag: '+35°' },
-  { angle: 'right_full', label: 'Full Right (~90°)', shortLabel: 'R 90°', degTag: '+90°' },
+const ANGLES: Array<{ angle: FaceAngle; label: string; shortLabel: string }> = [
+  { angle: 'left_full', label: 'Left side', shortLabel: 'Left' },
+  { angle: 'front', label: 'Front (0°)', shortLabel: 'Front' },
+  { angle: 'right_full', label: 'Right side', shortLabel: 'Right' },
 ];
 
 const CAPTURE_ORDER: Array<{ angle: FaceAngle; label: string; shortLabel: string }> = [
   { angle: 'front', label: 'Front (0°)', shortLabel: 'Front' },
-  { angle: 'left_partial', label: 'Partial Left (~35°)', shortLabel: 'Left 35°' },
-  { angle: 'left_full', label: 'Full Left (~90°)', shortLabel: 'Left 90°' },
-  { angle: 'right_partial', label: 'Partial Right (~35°)', shortLabel: 'Right 35°' },
-  { angle: 'right_full', label: 'Full Right (~90°)', shortLabel: 'Right 90°' },
+  { angle: 'left_full', label: 'Left side', shortLabel: 'Left' },
+  { angle: 'right_full', label: 'Right side', shortLabel: 'Right' },
 ];
 
 export const FaceScanScreen: React.FC = () => {
@@ -342,9 +338,7 @@ export const FaceScanScreen: React.FC = () => {
     void prefetchOnboardingPresign(
       [
         { key: `${folderPath}/front.png`, contentType: 'image/png' },
-        { key: `${folderPath}/left_partial.png`, contentType: 'image/png' },
         { key: `${folderPath}/left_full.png`, contentType: 'image/png' },
-        { key: `${folderPath}/right_partial.png`, contentType: 'image/png' },
         { key: `${folderPath}/right_full.png`, contentType: 'image/png' },
         { key: `${folderPath}/${student.regNumber}_scan.webm`, contentType: 'video/webm' },
         { key: `${folderPath}/extraction_metadata.json`, contentType: 'application/json' },
@@ -364,23 +358,14 @@ export const FaceScanScreen: React.FC = () => {
       }
 
       const target = CAPTURE_ORDER[angleIdx];
-      const isFullProfile = target.angle === 'left_full' || target.angle === 'right_full';
-      const isLeftSide = target.angle === 'left_partial' || target.angle === 'left_full';
-      // Allow manual visual capture on ~90° full profiles even if landmark yaw flickers
-      if (
-        cameraMode === 'camera' &&
-        poseState.faceDetected &&
-        poseState.detectedAngle !== target.angle &&
-        !( !isAuto && isFullProfile )
-      ) {
+      const isLeftSide = target.angle === 'left_full';
+      // Single source of truth: auto-capture and manual capture both enforce poseState.canCapture
+      if (cameraMode === 'camera' && !poseState.canCapture) {
         setPoseState((prev) => ({
           ...prev,
-          violation: 'WRONG_ANGLE',
-          canCapture: false,
-          isAligned: false,
-          popupAlert: `Wrong head angle (${poseState.detectedAngle}) — adjust for ${target.label}`,
-          guidanceText: `Turn your head toward ${target.label}`,
-          directionIcon: isLeftSide ? 'arrow_back' : target.angle === 'front' ? 'center_focus_strong' : 'arrow_forward',
+          popupAlert:
+            prev.popupAlert ??
+            `Not ready for ${target.label} — ${prev.guidanceText}`,
         }));
         return;
       }
@@ -425,14 +410,14 @@ export const FaceScanScreen: React.FC = () => {
 
       const sig = computeFaceSignature(ctx, canvas.width, canvas.height);
       if (cameraMode === 'camera' && poseState.faceDetected) {
-        const currentDeg = poseState.yawDeg ?? Math.round(poseState.yawOffset * 55);
+        const currentDeg = poseState.yawDeg ?? Math.round(poseState.yawOffset * 90);
         const duplicateSlot = CAPTURE_ORDER.find((other) => {
           if (other.angle === target.angle) return false;
           const prevFrame = frames[other.angle];
           if (!prevFrame || prevFrame.yawOffset === undefined) return false;
-          const prevDeg = Math.round(prevFrame.yawOffset * 55);
+          const prevDeg = Math.round(prevFrame.yawOffset * 90);
           return (
-            Math.abs(prevDeg - currentDeg) < 18 ||
+            Math.abs(prevDeg - currentDeg) < 25 ||
             prevFrame.detectedAngle === poseState.detectedAngle
           );
         });
@@ -442,8 +427,12 @@ export const FaceScanScreen: React.FC = () => {
             violation: 'WRONG_ANGLE',
             canCapture: false,
             isAligned: false,
-            popupAlert: `Duplicate angle blocked — ${duplicateSlot.label} is too close (< 18° apart)`,
-            guidanceText: `Turn further to a distinct ${target.label} pose`,
+            popupAlert: `Duplicate angle blocked — ${duplicateSlot.label} is too close (< 25° apart)`,
+            guidanceText: isLeftSide
+              ? 'Turn further left for a distinct side view'
+              : target.angle === 'right_full'
+              ? 'Turn further right for a distinct side view'
+              : 'Look straight at the camera',
             directionIcon: 'warning',
           }));
           return;
@@ -509,18 +498,14 @@ export const FaceScanScreen: React.FC = () => {
           setActiveAngleIdx(nextMissing);
           const nextTarget = CAPTURE_ORDER[nextMissing];
           const arrowCue =
-            nextTarget.angle === 'left_partial'
-              ? 'Now turn slightly LEFT (3/4)'
-              : nextTarget.angle === 'left_full'
-              ? 'Now turn fully LEFT (side)'
-              : nextTarget.angle === 'right_partial'
-              ? 'Now turn slightly RIGHT (3/4)'
+            nextTarget.angle === 'left_full'
+              ? 'Now turn LEFT'
               : nextTarget.angle === 'right_full'
-              ? 'Now turn fully RIGHT (side)'
+              ? 'Now turn RIGHT'
               : 'Now look STRAIGHT';
           setLastCapturedBanner(`${target.shortLabel} saved ✓ · ${arrowCue}`);
         } else {
-          setLastCapturedBanner('All 5 angles captured ✓');
+          setLastCapturedBanner('All 3 angles captured ✓');
         }
         setCaptureFlash(true);
         window.setTimeout(() => setCaptureFlash(false), 260);
@@ -544,6 +529,7 @@ export const FaceScanScreen: React.FC = () => {
       folderPath,
       frames,
       logScanViolation,
+      poseState.canCapture,
       poseState.detectedAngle,
       poseState.faceCount,
       poseState.faceDetected,
@@ -606,7 +592,7 @@ export const FaceScanScreen: React.FC = () => {
         }
       }
       setHoldProgress((prev) => {
-        if (poseState.isProperFace && poseState.isAligned) {
+        if (poseState.canCapture) {
           return Math.min(100, prev + 34);
         }
         return Math.max(0, prev - 25);
@@ -621,6 +607,7 @@ export const FaceScanScreen: React.FC = () => {
     facing,
     allCaptured,
     isHardBlocked,
+    poseState.canCapture,
     poseState.isProperFace,
     poseState.isAligned,
     poseState.faceCount,
@@ -637,7 +624,7 @@ export const FaceScanScreen: React.FC = () => {
       holdProgress >= 100 &&
       autoTake &&
       workflow === 'photo3' &&
-      poseState.isProperFace &&
+      poseState.canCapture &&
       !frames[currentTarget.angle]
     ) {
       captureAngle(activeAngleIdx, true);
@@ -646,7 +633,7 @@ export const FaceScanScreen: React.FC = () => {
     holdProgress,
     autoTake,
     workflow,
-    poseState.isProperFace,
+    poseState.canCapture,
     frames,
     currentTarget.angle,
     activeAngleIdx,
@@ -833,7 +820,7 @@ export const FaceScanScreen: React.FC = () => {
     ? 'border-success shadow-[0_0_0_3px_rgba(22,135,89,0.3)]'
     : isHardBlocked
     ? 'border-error shadow-[0_0_0_3px_rgba(200,60,74,0.35)]'
-    : poseState.isAligned && poseState.faceCount === 1
+    : poseState.canCapture
     ? 'border-success shadow-[0_0_0_3px_rgba(22,135,89,0.32)]'
     : poseState.faceDetected
     ? 'border-warning shadow-[0_0_0_2px_rgba(165,106,0,0.25)]'
@@ -841,7 +828,7 @@ export const FaceScanScreen: React.FC = () => {
 
   const frameRingClass = isHardBlocked
     ? 'border-2 border-error'
-    : poseState.isAligned || allCaptured
+    : poseState.canCapture || allCaptured
     ? 'border-2 border-success'
     : 'border border-outline';
 
@@ -889,11 +876,11 @@ export const FaceScanScreen: React.FC = () => {
                 ? `${poseState.faceCount} Faces!`
                 : 'Blocked'
               : allCaptured
-              ? '5/5 PNGs ready'
-              : poseState.isAligned
-              ? 'Aligned ✓'
+              ? '3/3 PNGs ready'
+              : poseState.canCapture
+              ? 'Ready ✓'
               : kycRunning
-              ? `KYC ${kycStep + 1}/5`
+              ? `KYC ${kycStep + 1}/3`
               : cameraMode === 'camera'
               ? `REC ${recordSeconds}s`
               : 'Studio feed'}
@@ -922,7 +909,7 @@ export const FaceScanScreen: React.FC = () => {
               }`}
             >
               <Icon name="photo_camera" className="text-[17px]" />
-              <span>5-Angle</span>
+              <span>3-Angle</span>
             </button>
             <button
               type="button"
@@ -1014,28 +1001,12 @@ export const FaceScanScreen: React.FC = () => {
                       <circle cx="24.5" cy="14" r="0.8" fill="currentColor" />
                       <path d="M10 38c0-6.5 5.4-11 12-11s12 4.5 12 11" />
                     </g>
-                  ) : targetAngle === 'left_partial' ? (
-                    <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                      <ellipse cx="21" cy="15" rx="6.5" ry="7.2" fill="currentColor" fillOpacity="0.1" />
-                      <circle cx="17.5" cy="14" r="0.8" fill="currentColor" />
-                      <circle cx="22.2" cy="14" r="0.8" fill="currentColor" />
-                      <path d="M10 38c1-6.5 5.4-11 12-11 6.2 0 10.6 4.5 11.6 11" />
-                      <path d="M10 10l-3.5 3 3.5 3" className="chevron-sweep-left" />
-                    </g>
-                  ) : targetAngle === 'left_full' ? (
+                  ) : targetAngle === 'left_full' || targetAngle === 'left' ? (
                     <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M23 8c-4.5 0-7.5 3.2-7.5 7.2 0 1.4-1.2 2.4-2.2 3.1 1 .9 2 1.2 2.4 2.2.7 1.7 2.5 2.5 4.8 2.5 3.6 0 6.5-3.1 6.5-7.5S26.6 8 23 8z" fill="currentColor" fillOpacity="0.1" />
                       <circle cx="17.8" cy="14" r="0.8" fill="currentColor" />
                       <path d="M12 38c1-6.5 5.2-10.5 11.5-10.5 5.5 0 9.5 4 10.5 10.5" />
                       <path d="M11 10l-4 3 4 3" className="chevron-sweep-left" />
-                    </g>
-                  ) : targetAngle === 'right_partial' ? (
-                    <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                      <ellipse cx="23" cy="15" rx="6.5" ry="7.2" fill="currentColor" fillOpacity="0.1" />
-                      <circle cx="21.8" cy="14" r="0.8" fill="currentColor" />
-                      <circle cx="26.5" cy="14" r="0.8" fill="currentColor" />
-                      <path d="M10.4 38c1-6.5 5.4-11 11.6-11 6.6 0 11 4.5 12 11" />
-                      <path d="M34 10l3.5 3-3.5 3" className="chevron-sweep-right" />
                     </g>
                   ) : (
                     <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -1050,32 +1021,24 @@ export const FaceScanScreen: React.FC = () => {
               <div className="flex flex-col min-w-0">
                 <span className="font-label text-[13px] font-semibold truncate">
                   {targetAngle === 'front'
-                    ? 'Step 1 of 5 · Front (0°)'
-                    : targetAngle === 'left_partial'
-                    ? 'Step 2 of 5 · Partial Left (~35°)'
-                    : targetAngle === 'left_full'
-                    ? 'Step 3 of 5 · Full Left (~90°)'
-                    : targetAngle === 'right_partial'
-                    ? 'Step 4 of 5 · Partial Right (~35°)'
-                    : 'Step 5 of 5 · Full Right (~90°)'}
+                    ? 'Step 1 of 3 · Look straight'
+                    : targetAngle === 'left_full' || targetAngle === 'left'
+                    ? 'Step 2 of 3 · Turn left'
+                    : 'Step 3 of 3 · Turn right'}
                 </span>
                 <span className="font-caption text-[11px] opacity-90 truncate">
-                  {poseState.isProperFace && poseState.isAligned
-                    ? 'Perfect! Selecting sharpest frame…'
+                  {poseState.canCapture
+                    ? 'Perfect! Hold still for capture…'
                     : targetAngle === 'front'
                     ? 'Look directly at the camera (keep shoulders still)'
-                    : targetAngle === 'left_partial'
-                    ? 'Turn head slightly left (3/4 view, both eyes visible)'
-                    : targetAngle === 'left_full'
-                    ? 'Turn head fully left until side of face is visible'
-                    : targetAngle === 'right_partial'
-                    ? 'Turn head slightly right (3/4 view, both eyes visible)'
-                    : 'Turn head fully right until other side is visible'}
+                    : targetAngle === 'left_full' || targetAngle === 'left'
+                    ? 'Turn left until the side of your face is visible'
+                    : 'Turn right until the other side of your face is visible'}
                 </span>
               </div>
             </div>
             <span className="font-mono text-[11px] font-semibold px-xs py-0.5 rounded-sm bg-surface/80 border border-outline/60 shrink-0 tabular-nums">
-              {capturedCount}/5
+              {capturedCount}/3
             </span>
           </div>
         )}
@@ -1107,23 +1070,23 @@ export const FaceScanScreen: React.FC = () => {
               <div
                 aria-hidden="true"
                 className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-10 flex items-center justify-center transition-all ${
-                  poseState.isProperFace && poseState.isAligned
+                  poseState.canCapture
                     ? 'left-1/2 -translate-x-1/2 w-11 h-11 rounded-full bg-success/95 text-white shadow-lg scale-105'
-                    : targetAngle === 'left_partial' || targetAngle === 'left_full'
+                    : targetAngle === 'left_full' || targetAngle === 'left'
                     ? 'left-2 px-2 py-1.5 rounded-full bg-primary/90 text-white shadow-md chevron-sweep-left'
-                    : targetAngle === 'right_partial' || targetAngle === 'right_full'
+                    : targetAngle === 'right_full' || targetAngle === 'right'
                     ? 'right-2 px-2 py-1.5 rounded-full bg-primary/90 text-white shadow-md chevron-sweep-right'
                     : 'left-1/2 -translate-x-1/2 w-10 h-10 rounded-full bg-primary/80 text-white shadow-md scan-guide-pulse'
                 }`}
               >
-                {poseState.isProperFace && poseState.isAligned ? (
+                {poseState.canCapture ? (
                   <Icon name="check" className="text-[24px]" />
-                ) : targetAngle === 'left_partial' || targetAngle === 'left_full' ? (
+                ) : targetAngle === 'left_full' || targetAngle === 'left' ? (
                   <span className="inline-flex items-center -space-x-2">
                     <Icon name="chevron_left" className="text-[22px]" />
                     <Icon name="chevron_left" className="text-[22px] opacity-70" />
                   </span>
-                ) : targetAngle === 'right_partial' || targetAngle === 'right_full' ? (
+                ) : targetAngle === 'right_full' || targetAngle === 'right' ? (
                   <span className="inline-flex items-center -space-x-2">
                     <Icon name="chevron_right" className="text-[22px] opacity-70" />
                     <Icon name="chevron_right" className="text-[22px]" />
@@ -1151,7 +1114,7 @@ export const FaceScanScreen: React.FC = () => {
                     ? '#168759'
                     : isHardBlocked
                     ? '#C83C4A'
-                    : poseState.isProperFace && poseState.isAligned
+                    : poseState.canCapture
                     ? '#168759'
                     : poseState.faceDetected
                     ? '#D9822B'
@@ -1325,26 +1288,18 @@ export const FaceScanScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Real-Time Yaw Alignment Gauge (-100° .. -35° .. 0° .. +35° .. +100°) */}
+          {/* Real-Time Yaw Alignment Gauge (-110° .. 0° .. +110°) */}
           {(() => {
-            const clampedYaw = Math.max(-100, Math.min(100, poseState.yawDeg ?? 0));
-            const dotLeftPct = ((clampedYaw + 100) / 200) * 100;
+            const clampedYaw = Math.max(-110, Math.min(110, poseState.yawDeg ?? 0));
+            const dotLeftPct = ((clampedYaw + 110) / 220) * 100;
             const zoneLeftPct =
-              targetAngle === 'left_full'
-                ? ((-100 + 100) / 200) * 100
-                : targetAngle === 'left_partial'
-                ? ((-52 + 100) / 200) * 100
-                : targetAngle === 'right_partial'
-                ? ((20 + 100) / 200) * 100
-                : targetAngle === 'right_full'
-                ? ((55 + 100) / 200) * 100
-                : ((-15 + 100) / 200) * 100;
+              targetAngle === 'left_full' || targetAngle === 'left'
+                ? ((-110 + 110) / 220) * 100
+                : targetAngle === 'right_full' || targetAngle === 'right'
+                ? ((50 + 110) / 220) * 100
+                : ((-15 + 110) / 220) * 100;
             const zoneWidthPct =
-              targetAngle === 'front'
-                ? (30 / 200) * 100
-                : targetAngle === 'left_partial' || targetAngle === 'right_partial'
-                ? (32 / 200) * 100
-                : (45 / 200) * 100;
+              targetAngle === 'front' ? (30 / 220) * 100 : (60 / 220) * 100;
             return (
               <div
                 aria-label="Live yaw angle meter"
@@ -1381,7 +1336,7 @@ export const FaceScanScreen: React.FC = () => {
 
           <div
             aria-label="Detected head angle indicator"
-            className="w-full grid grid-cols-5 gap-1 bg-surface-variant border border-outline rounded-md p-1"
+            className="w-full grid grid-cols-3 gap-xs bg-surface-variant border border-outline rounded-md p-xs"
           >
             {ANGLES.map((seg) => {
               const isDetected = poseState.detectedAngle === seg.angle;
@@ -1389,8 +1344,8 @@ export const FaceScanScreen: React.FC = () => {
               return (
                 <div
                   key={seg.angle}
-                  className={`py-1 px-0.5 rounded-sm text-center font-caption text-[10px] flex flex-col items-center justify-center transition-colors ${
-                    isDetected && isTarget && !isHardBlocked
+                  className={`py-1 px-xs rounded-sm text-center font-caption text-[11px] flex items-center justify-center gap-1 transition-colors ${
+                    isDetected && isTarget && poseState.canCapture
                       ? 'bg-success-container text-success font-semibold border border-success/40'
                       : isDetected
                       ? 'bg-warning-container text-warning font-semibold'
@@ -1399,14 +1354,20 @@ export const FaceScanScreen: React.FC = () => {
                       : 'text-on-surface-variant'
                   }`}
                 >
-                  <span className="truncate w-full">{seg.shortLabel}</span>
+                  {isTarget && (
+                    <Icon
+                      name={isDetected && poseState.canCapture ? 'check_circle' : 'radio_button_checked'}
+                      className="text-[13px]"
+                    />
+                  )}
+                  <span>{seg.label}</span>
                 </div>
               );
             })}
           </div>
 
-          {/* 5-Angle PNG Extraction Slots */}
-          <div className="w-full grid grid-cols-5 gap-1.5">
+          {/* 3-Angle PNG Extraction Slots */}
+          <div className="w-full grid grid-cols-3 gap-sm">
             {CAPTURE_ORDER.map((item, idx) => {
               const captured = frames[item.angle];
               const isSelected = activeAngleIdx === idx && !allCaptured;
@@ -1415,7 +1376,7 @@ export const FaceScanScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setActiveAngleIdx(idx)}
-                    className={`w-full rounded-md border p-1 flex flex-col items-center gap-1 transition-colors ${
+                    className={`w-full rounded-md border p-xs flex flex-col items-center gap-xs transition-colors ${
                       captured
                         ? 'border-success bg-success-container/40'
                         : isSelected
@@ -1431,10 +1392,10 @@ export const FaceScanScreen: React.FC = () => {
                       />
                     ) : (
                       <div className="w-full aspect-square rounded-sm bg-surface flex items-center justify-center border border-dashed border-muted-blue">
-                        <Icon name="add_a_photo" className="text-[16px] text-primary" />
+                        <Icon name="add_a_photo" className="text-[20px] text-primary" />
                       </div>
                     )}
-                    <span className="font-caption text-[9px] text-on-surface truncate w-full text-center">
+                    <span className="font-caption text-[11px] text-on-surface truncate w-full text-center">
                       {captured ? `${item.shortLabel} ✓` : item.shortLabel}
                     </span>
                   </button>
@@ -1445,9 +1406,9 @@ export const FaceScanScreen: React.FC = () => {
                       onClick={() => handleRemoveFrame(item.angle, idx)}
                       aria-label={`Remove or retake ${item.label}`}
                       title={`Remove ${item.label} to retake`}
-                      className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-surface border border-outline text-error hover:bg-error-container shadow-sm flex items-center justify-center z-10 transition-colors"
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-surface border border-outline text-error hover:bg-error-container shadow-sm flex items-center justify-center z-10 transition-colors"
                     >
-                      <Icon name="close" className="text-[11px]" />
+                      <Icon name="close" className="text-[13px]" />
                     </button>
                   )}
                 </div>
@@ -1460,7 +1421,7 @@ export const FaceScanScreen: React.FC = () => {
               {folderPath}/
             </span>
             <span className="font-label text-label-sm text-primary tabular-nums shrink-0">
-              {capturedCount}/5 PNG
+              {capturedCount}/3 PNG
             </span>
           </div>
         </article>
@@ -1478,7 +1439,7 @@ export const FaceScanScreen: React.FC = () => {
                 <Icon name="videocam" className="text-[20px]" />
                 <span>
                   {kycRunning
-                    ? `Recording Video KYC (${kycStep + 1}/5)…`
+                    ? `Recording Video KYC (${kycStep + 1}/3)…`
                     : 'Start Guided Video KYC'}
                 </span>
               </button>
@@ -1488,11 +1449,11 @@ export const FaceScanScreen: React.FC = () => {
                   type="button"
                   disabled={
                     isHardBlocked ||
-                    (cameraMode === 'camera' && !autoTake && !poseState.faceDetected)
+                    (cameraMode === 'camera' && !poseState.canCapture)
                   }
                   onClick={() => captureAngle(activeAngleIdx, false)}
                   className={`w-full min-h-[52px] px-xl rounded-lg font-label text-label-lg inline-flex items-center justify-center gap-sm hover:opacity-95 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                    poseState.isProperFace
+                    poseState.canCapture
                       ? 'bg-success text-on-primary'
                       : 'bg-primary text-on-primary'
                   }`}
@@ -1502,12 +1463,12 @@ export const FaceScanScreen: React.FC = () => {
                     {isHardBlocked
                       ? 'Resolve alert to capture'
                       : autoTake && cameraMode === 'camera'
-                      ? poseState.isProperFace
-                        ? `Hold position… Auto-capturing ${currentTarget.label}`
-                        : `Waiting for proper ${currentTarget.label}…`
-                      : poseState.isProperFace
-                      ? `Capture Aligned ${currentTarget.label} PNG`
-                      : `Capture ${currentTarget.label} PNG`}
+                      ? poseState.canCapture
+                        ? `Hold still… Auto-capturing ${currentTarget.shortLabel}`
+                        : `Waiting for ${currentTarget.label}…`
+                      : poseState.canCapture
+                      ? `Capture ${currentTarget.label} PNG`
+                      : `Align ${currentTarget.label} to capture`}
                   </span>
                 </button>
 
@@ -1519,7 +1480,7 @@ export const FaceScanScreen: React.FC = () => {
                     className="w-full min-h-[48px] px-xl bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-md inline-flex items-center justify-center gap-sm hover:bg-soft-cyan disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Icon name="burst_mode" className="text-[18px]" />
-                    <span>Studio capture all 5 angles</span>
+                    <span>Studio capture all 3 angles</span>
                   </button>
                 )}
               </>
@@ -1534,8 +1495,8 @@ export const FaceScanScreen: React.FC = () => {
               <Icon name="cloud_upload" className="text-[20px]" />
               <span>
                 {isSaving
-                  ? 'Uploading 5 PNGs & verifying…'
-                  : 'Extract & save 5 PNGs to Cloud'}
+                  ? 'Uploading 3 PNGs & verifying…'
+                  : 'Extract & save 3 PNGs to Cloud'}
               </span>
             </button>
           )}
@@ -1547,7 +1508,7 @@ export const FaceScanScreen: React.FC = () => {
               className="w-full min-h-[44px] px-xl bg-primary-container/70 border border-outline text-primary rounded-lg font-label text-label-md inline-flex items-center justify-center gap-xs hover:bg-primary-container transition-colors"
             >
               <Icon name="refresh" className="text-[18px]" />
-              <span>Recapture all 5 angles</span>
+              <span>Recapture all 3 angles</span>
             </button>
           )}
 

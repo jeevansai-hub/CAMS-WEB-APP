@@ -231,7 +231,7 @@ export function detectWithMediaPipe(
       const rightCheek = landmarks[454];
       const midX = (leftCheek.x + rightCheek.x) / 2;
       const halfSpan = Math.max(0.05, Math.abs(rightCheek.x - leftCheek.x) / 2);
-      yawDeg = Number((((nose.x - midX) / halfSpan) * 35).toFixed(1));
+      yawDeg = Number((((nose.x - midX) / halfSpan) * 85).toFixed(1));
     }
 
     if (!yawFilter) {

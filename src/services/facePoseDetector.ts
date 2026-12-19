@@ -314,6 +314,31 @@ function buildPoseDecision(params: {
  * Strict real-time single-face, head-pose, identity-consistency, and environment analyzer.
  * Prevents auto-capture when no proper face is present (blank frame, wall, blur, or multiple faces).
  */
+/**
+ * Unified 3-angle pose classifier used consistently across MediaPipe, Native FaceDetector,
+ * and Skin-Cluster fallback paths:
+ * - Front: -15° to +15° (exit ±18°)
+ * - Left side (left_full): -50° to -110° (exit -44° to -115°)
+ * - Right side (right_full): +50° to +110° (exit +44° to +115°)
+ */
+function classifyYawDeg(
+  yawDeg: number,
+  targetAngle: FaceAngle,
+  prevAligned: boolean
+): FaceAngle | 'none' {
+  const absYaw = Math.abs(yawDeg);
+  const frontMax = prevAligned && targetAngle === 'front' ? 18 : 15;
+  const sideMin =
+    prevAligned && (targetAngle === 'left_full' || targetAngle === 'right_full') ? 44 : 50;
+  const sideMax =
+    prevAligned && (targetAngle === 'left_full' || targetAngle === 'right_full') ? 115 : 110;
+
+  if (yawDeg <= -sideMin && yawDeg >= -sideMax) return 'left_full';
+  if (yawDeg >= sideMin && yawDeg <= sideMax) return 'right_full';
+  if (absYaw <= frontMax) return 'front';
+  return 'none';
+}
+
 export async function detectFacePoseFromCanvas(
   canvas: HTMLCanvasElement,
   targetAngle: FaceAngle,
@@ -401,32 +426,14 @@ export async function detectFacePoseFromCanvas(
       }
     }
 
-    // 5-angle pose gates with natural variation & enter/exit hysteresis:
-    // Front: 0° ± 15° (stay ±18°)
-    // Partial Left/Right: ±35° ± 15° -> 20°..52° (stay 17°..56°)
-    // Full Left/Right: ±90° ± 20° (clear profile 55°..115°, stay 50°..120°)
+    // 3-angle pose gates with natural variation & enter/exit hysteresis:
+    // Front: -15°..+15° | Left side: -50°..-110° | Right side: +50°..+110°
     const degRounded = Math.round(mp.yawDeg);
     const absYaw = Math.abs(mp.yawDeg);
-    const frontMax = prevAligned && targetAngle === 'front' ? 18 : 15;
-    const partialMin = prevAligned && (targetAngle === 'left_partial' || targetAngle === 'right_partial') ? 17 : 20;
-    const partialMax = prevAligned && (targetAngle === 'left_partial' || targetAngle === 'right_partial') ? 56 : 52;
-    const fullMin = prevAligned && isFullProfileStep ? 50 : 55;
-    const fullMax = prevAligned && isFullProfileStep ? 120 : 115;
     const isTooFast = mp.yawVelocityDegPerSec > 65;
 
-    const detectedAngle: FaceAngle | 'none' =
-      mp.yawDeg <= -fullMin && mp.yawDeg >= -fullMax
-        ? 'left_full'
-        : mp.yawDeg >= fullMin && mp.yawDeg <= fullMax
-        ? 'right_full'
-        : mp.yawDeg <= -partialMin && mp.yawDeg >= -partialMax
-        ? 'left_partial'
-        : mp.yawDeg >= partialMin && mp.yawDeg <= partialMax
-        ? 'right_partial'
-        : absYaw <= frontMax
-        ? 'front'
-        : 'none';
-    const yawOffset = Math.max(-1, Math.min(1, mp.yawDeg / 55));
+    const detectedAngle = classifyYawDeg(mp.yawDeg, targetAngle, prevAligned);
+    const yawOffset = Math.max(-1, Math.min(1, mp.yawDeg / 90));
 
     const liveSignature =
       mp.landmarkSignature ??
@@ -537,23 +544,17 @@ export async function detectFacePoseFromCanvas(
         if (targetAngle === 'front') {
           guidedText = 'Look directly at the camera';
           directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
-        } else if (targetAngle === 'left_partial') {
+        } else if (targetAngle === 'left_full' || targetAngle === 'left') {
           guidedText =
-            detectedAngle === 'left_full'
-              ? 'Turn back slightly — 3/4 left view (~35°)'
-              : 'Turn slightly to your left (3/4 view)';
-          directionIcon = detectedAngle === 'left_full' ? 'arrow_forward' : 'arrow_back';
-        } else if (targetAngle === 'left_full') {
-          guidedText = 'Turn fully to your left (side profile)';
+            mp.yawDeg < -15 && mp.yawDeg > -50
+              ? 'Turn further left until side view is clear'
+              : 'Turn head left until side of face is visible';
           directionIcon = 'arrow_back';
-        } else if (targetAngle === 'right_partial') {
-          guidedText =
-            detectedAngle === 'right_full'
-              ? 'Turn back slightly — 3/4 right view (~35°)'
-              : 'Turn slightly to your right (3/4 view)';
-          directionIcon = detectedAngle === 'right_full' ? 'arrow_back' : 'arrow_forward';
         } else {
-          guidedText = 'Turn fully to your right (side profile)';
+          guidedText =
+            mp.yawDeg > 15 && mp.yawDeg < 50
+              ? 'Turn further right until side view is clear'
+              : 'Turn head right until other side is visible';
           directionIcon = 'arrow_forward';
         }
       }
@@ -689,16 +690,9 @@ export async function detectFacePoseFromCanvas(
             : boxCenterX;
         yawOffset = (nose.locations[0].x - eyeMidX) / (box.width * 0.42);
       }
-      const detectedAngle: FaceAngle =
-        yawOffset < -0.35
-          ? 'left_full'
-          : yawOffset < -0.11
-          ? 'left_partial'
-          : yawOffset > 0.35
-          ? 'right_full'
-          : yawOffset > 0.11
-          ? 'right_partial'
-          : 'front';
+      const clampedOffset = Math.max(-1, Math.min(1, yawOffset));
+      const estYawDeg = Math.round(clampedOffset * 95);
+      const detectedAngle = classifyYawDeg(estYawDeg, targetAngle, prevAligned);
 
       const liveSignature = computeFaceSignature(ctx, w, h, box);
       const identitySimilarity = referenceSignature
@@ -721,8 +715,8 @@ export async function detectFacePoseFromCanvas(
         faceDetected: true,
         detectedAngle,
         isCentered,
-        yawOffset: Math.max(-1, Math.min(1, yawOffset)),
-        yawDeg: Math.round(Math.max(-1, Math.min(1, yawOffset)) * 35),
+        yawOffset: clampedOffset,
+        yawDeg: estYawDeg,
         modelSource: 'native',
         confidence: faceCount === 1 ? 97 : 0,
         brightnessScore,
@@ -931,17 +925,9 @@ export async function detectFacePoseFromCanvas(
   const symmetryDiff =
     (boxRightEnergy - boxLeftEnergy) / Math.max(1, boxLeftEnergy + boxRightEnergy);
   const yawOffset = Math.max(-1, Math.min(1, symmetryDiff * 2.1 + centerShiftX * 0.25));
+  const estYawDeg = Math.round(yawOffset * 95);
   const isCentered = Math.abs(centerShiftX) <= 0.28;
-  const detectedAngle: FaceAngle =
-    yawOffset < -0.28 || (targetAngle === 'left_full' && yawOffset < -0.06)
-      ? 'left_full'
-      : yawOffset < -0.09
-      ? 'left_partial'
-      : yawOffset > 0.28 || (targetAngle === 'right_full' && yawOffset > 0.06)
-      ? 'right_full'
-      : yawOffset > 0.09
-      ? 'right_partial'
-      : 'front';
+  const detectedAngle = classifyYawDeg(estYawDeg, targetAngle, prevAligned);
 
   const liveSignature = computeFaceSignature(ctx, w, h, estBox);
   const identitySimilarity = referenceSignature
@@ -965,7 +951,7 @@ export async function detectFacePoseFromCanvas(
     detectedAngle,
     isCentered,
     yawOffset,
-    yawDeg: Math.round(yawOffset * 35),
+    yawDeg: estYawDeg,
     modelSource: 'heuristic',
     confidence: faceCount === 1 ? 94 : 0,
     brightnessScore,

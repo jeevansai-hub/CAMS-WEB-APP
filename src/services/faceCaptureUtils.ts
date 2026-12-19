@@ -138,10 +138,8 @@ export function buildSampleExtraction(
   const folderPath = buildStudentFolderPath(department, batch, regNumber);
   const angles: Array<{ angle: FaceAngle; label: string }> = [
     { angle: 'front', label: 'Front (0°)' },
-    { angle: 'left_partial', label: 'Partial Left (35°)' },
-    { angle: 'left_full', label: 'Full Left (90°)' },
-    { angle: 'right_partial', label: 'Partial Right (35°)' },
-    { angle: 'right_full', label: 'Full Right (90°)' },
+    { angle: 'left_full', label: 'Left side' },
+    { angle: 'right_full', label: 'Right side' },
   ];
 
   const frames: CapturedFaceFrame[] = angles.map(({ angle, label }, idx) => {
