@@ -198,21 +198,31 @@ export const FaceScanScreen: React.FC = () => {
     );
   }, [cameraMode, targetAngle, student]);
 
-  // Real-time single-face, pose, identity-consistency, and environment detection loop
+  // Non-overlapping real-time single-face, pose, identity, and environment loop.
+  // Schedules next tick ONLY after current inference completes to eliminate lag/jank.
   useEffect(() => {
     if (cameraMode === 'loading' || allCaptured) return;
     let cancelled = false;
+    let timerId: number | undefined;
+
+    const scheduleNext = (delayMs: number) => {
+      if (cancelled) return;
+      timerId = window.setTimeout(() => void runDetection(), delayMs);
+    };
 
     const runDetection = async () => {
       if (cancelled) return;
       if (!analysisCanvasRef.current) {
         analysisCanvasRef.current = document.createElement('canvas');
         analysisCanvasRef.current.width = 160;
-        analysisCanvasRef.current.height = 180;
+        analysisCanvasRef.current.height = 120;
       }
       const ac = analysisCanvasRef.current;
       const ctx = ac.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return;
+      if (!ctx) {
+        scheduleNext(200);
+        return;
+      }
 
       if (cameraMode === 'camera' && videoRef.current && videoRef.current.readyState >= 2) {
         if (facing === 'user') {
@@ -224,16 +234,30 @@ export const FaceScanScreen: React.FC = () => {
       } else if (cameraMode === 'synthetic' && previewCanvasRef.current) {
         ctx.drawImage(previewCanvasRef.current, 0, 0, ac.width, ac.height);
       } else {
+        scheduleNext(180);
         return;
       }
 
+      const startMs = performance.now();
       const result = await detectFacePoseFromCanvas(
         ac,
         targetAngle,
         referenceSignatureRef.current
       );
+      const elapsed = performance.now() - startMs;
+
       if (!cancelled) {
-        setPoseState(result);
+        setPoseState((prev) => {
+          const sameState =
+            prev.faceCount === result.faceCount &&
+            prev.detectedAngle === result.detectedAngle &&
+            prev.violation === result.violation &&
+            prev.isProperFace === result.isProperFace &&
+            prev.guidanceText === result.guidanceText &&
+            prev.modelSource === result.modelSource &&
+            Math.abs((prev.yawDeg ?? 0) - (result.yawDeg ?? 0)) < 2;
+          return sameState ? prev : result;
+        });
 
         if (
           student &&
@@ -248,13 +272,15 @@ export const FaceScanScreen: React.FC = () => {
           lastViolationLoggedRef.current = '';
         }
       }
+
+      // Adaptive cooldown: keep CPU breathing smoothly on slower devices
+      scheduleNext(elapsed > 80 ? 200 : 120);
     };
 
     void runDetection();
-    const interval = window.setInterval(() => void runDetection(), 120);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      if (timerId !== undefined) window.clearTimeout(timerId);
     };
   }, [cameraMode, facing, targetAngle, allCaptured, student, logScanViolation]);
 
@@ -1018,12 +1044,12 @@ export const FaceScanScreen: React.FC = () => {
             const dotLeftPct = ((clampedYaw + 60) / 120) * 100;
             const zoneLeftPct =
               targetAngle === 'left'
-                ? (( -58 + 60) / 120) * 100
+                ? ((-60 + 60) / 120) * 100
                 : targetAngle === 'right'
-                ? ((28 + 60) / 120) * 100
-                : ((-8 + 60) / 120) * 100;
+                ? ((22 + 60) / 120) * 100
+                : ((-12 + 60) / 120) * 100;
             const zoneWidthPct =
-              targetAngle === 'front' ? (16 / 120) * 100 : (30 / 120) * 100;
+              targetAngle === 'front' ? (24 / 120) * 100 : (38 / 120) * 100;
             return (
               <div
                 aria-label="Live yaw angle meter"

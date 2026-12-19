@@ -199,7 +199,7 @@ function buildPoseDecision(params: {
     };
   }
 
-  if (brightnessScore < 32) {
+  if (brightnessScore < 22) {
     return {
       isAligned: false,
       isProperFace: false,
@@ -211,7 +211,7 @@ function buildPoseDecision(params: {
     };
   }
 
-  if (brightnessScore > 93) {
+  if (brightnessScore > 95) {
     return {
       isAligned: false,
       isProperFace: false,
@@ -223,7 +223,7 @@ function buildPoseDecision(params: {
     };
   }
 
-  if (sharpnessScore < 18) {
+  if (sharpnessScore < 14) {
     return {
       isAligned: false,
       isProperFace: false,
@@ -310,29 +310,11 @@ export async function detectFacePoseFromCanvas(
   const h = canvas.height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-  let brightnessScore = 88;
-  let sharpnessScore = 86;
-
-  if (ctx) {
-    const img = ctx.getImageData(0, 0, w, h).data;
-    let lumaSum = 0;
-    let edgeSum = 0;
-    let prev = 0;
-    let cnt = 0;
-    for (let i = 0; i < img.length; i += 4 * 12) {
-      const l = 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
-      lumaSum += l;
-      if (cnt > 0) edgeSum += Math.abs(l - prev);
-      prev = l;
-      cnt++;
-    }
-    const avgLuma = cnt > 0 ? lumaSum / cnt : 140;
-    const avgEdge = cnt > 1 ? edgeSum / (cnt - 1) : 14;
-    brightnessScore = Math.min(99, Math.max(8, Math.round((avgLuma / 255) * 100 + 16)));
-    sharpnessScore = Math.min(99, Math.max(10, Math.round(32 + Math.min(64, avgEdge * 2.2))));
-  }
+  let brightnessScore = 82;
+  let sharpnessScore = 76;
 
   // 0. Primary GPU/WASM Ensemble: MediaPipe 478-point 3D FaceLandmarker (VIDEO mode)
+  // Skips full-frame pixel scan for drastically lower mobile CPU/lag.
   const mp = detectWithMediaPipe(canvas);
   if (mp !== null) {
     if (mp.faceCount === 0) {
@@ -369,10 +351,10 @@ export async function detectFacePoseFromCanvas(
     const centerShiftX = (boxCenterX - 0.5) * 2;
     const centerShiftY = (boxCenterY - 0.5) * 2;
     const isCentered =
-      Math.abs(centerShiftX) <= 0.34 &&
-      Math.abs(centerShiftY) <= 0.34 &&
-      box.width >= 0.16 &&
-      box.height >= 0.18;
+      Math.abs(centerShiftX) <= 0.36 &&
+      Math.abs(centerShiftY) <= 0.38 &&
+      box.width >= 0.14 &&
+      box.height >= 0.16;
 
     if (ctx) {
       const bx = Math.max(0, Math.floor(box.x * w));
@@ -384,8 +366,8 @@ export async function detectFacePoseFromCanvas(
       let bEdge = 0;
       let bCnt = 0;
       let prevL = 0;
-      for (let py = 0; py < bh; py += 4) {
-        for (let px = 0; px < bw; px += 4) {
+      for (let py = 0; py < bh; py += 6) {
+        for (let px = 0; px < bw; px += 6) {
           const i = (py * bw + px) * 4;
           const l = 0.299 * boxData[i] + 0.587 * boxData[i + 1] + 0.114 * boxData[i + 2];
           bLuma += l;
@@ -400,16 +382,16 @@ export async function detectFacePoseFromCanvas(
       }
     }
 
-    // True 3-angle CCTV-optimal pose gates from 3D transformation matrix:
-    // Front: |yaw| <= 8° | Left: -58° <= yaw <= -28° | Right: +28° <= yaw <= +58°
+    // Sweet-spot CCTV-optimal pose gates (distinct 3/4 angles without getting stuck):
+    // Front: |yaw| <= 12° | Left: -62° <= yaw <= -22° | Right: +22° <= yaw <= +62°
     const degRounded = Math.round(mp.yawDeg);
     const absYaw = Math.abs(mp.yawDeg);
     const detectedAngle: FaceAngle | 'none' =
-      mp.yawDeg <= -28 && mp.yawDeg >= -58
+      mp.yawDeg <= -22 && mp.yawDeg >= -62
         ? 'left'
-        : mp.yawDeg >= 28 && mp.yawDeg <= 58
+        : mp.yawDeg >= 22 && mp.yawDeg <= 62
         ? 'right'
-        : absYaw <= 8
+        : absYaw <= 12
         ? 'front'
         : 'none';
     const yawOffset = Math.max(-1, Math.min(1, mp.yawDeg / 55));
@@ -450,15 +432,15 @@ export async function detectFacePoseFromCanvas(
     let directionIcon = decision.directionIcon;
 
     if (mp.faceCount === 1 && violation !== 'IDENTITY_MISMATCH' && violation !== 'POOR_LIGHTING' && violation !== 'OVEREXPOSED' && violation !== 'BLUR_DETECTED') {
-      if (absYaw > 58) {
+      if (absYaw > 62) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
         violation = 'WRONG_ANGLE';
-        guidedText = `Too far sideways (${fmtDeg(degRounded)}) · Turn slightly back toward camera`;
-        overridePopup = `Over-rotated (${fmtDeg(degRounded)}) — keep head within ±55° for clean landmarks`;
+        guidedText = `Too far sideways (${fmtDeg(degRounded)}) · Turn slightly back`;
+        overridePopup = `Over-rotated (${fmtDeg(degRounded)}) — keep head within ±60°`;
         directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
-      } else if (Math.abs(mp.pitchDeg) > 22) {
+      } else if (Math.abs(mp.pitchDeg) > 28) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
@@ -466,12 +448,12 @@ export async function detectFacePoseFromCanvas(
         guidedText = mp.pitchDeg > 0 ? 'Lift chin slightly level' : 'Lower chin slightly level';
         overridePopup = null;
         directionIcon = 'warning';
-      } else if (Math.abs(mp.rollDeg) > 20) {
+      } else if (Math.abs(mp.rollDeg) > 26) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
         violation = 'WRONG_ANGLE';
-        guidedText = 'Keep your head upright (avoid tilting ear to shoulder)';
+        guidedText = 'Keep your head upright';
         overridePopup = null;
         directionIcon = 'warning';
       } else if (detectedAngle === targetAngle && isCentered) {
@@ -493,10 +475,10 @@ export async function detectFacePoseFromCanvas(
           guidedText = `Return to 0° center (now ${fmtDeg(degRounded)})`;
           directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
         } else if (targetAngle === 'left') {
-          guidedText = `Turn further left toward -45° (now ${fmtDeg(degRounded)})`;
+          guidedText = `Turn left toward -45° (now ${fmtDeg(degRounded)})`;
           directionIcon = 'arrow_back';
         } else {
-          guidedText = `Turn further right toward +45° (now ${fmtDeg(degRounded)})`;
+          guidedText = `Turn right toward +45° (now ${fmtDeg(degRounded)})`;
           directionIcon = 'arrow_forward';
         }
       }
@@ -524,6 +506,26 @@ export async function detectFacePoseFromCanvas(
       guidanceText: guidedText,
       directionIcon,
     };
+  }
+
+  // Fallback global brightness & sharpness scan (only runs when MediaPipe is unavailable)
+  if (ctx) {
+    const img = ctx.getImageData(0, 0, w, h).data;
+    let lumaSum = 0;
+    let edgeSum = 0;
+    let prev = 0;
+    let cnt = 0;
+    for (let i = 0; i < img.length; i += 4 * 16) {
+      const l = 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
+      lumaSum += l;
+      if (cnt > 0) edgeSum += Math.abs(l - prev);
+      prev = l;
+      cnt++;
+    }
+    const avgLuma = cnt > 0 ? lumaSum / cnt : 140;
+    const avgEdge = cnt > 1 ? edgeSum / (cnt - 1) : 14;
+    brightnessScore = Math.min(99, Math.max(8, Math.round((avgLuma / 255) * 100 + 16)));
+    sharpnessScore = Math.min(99, Math.max(10, Math.round(32 + Math.min(64, avgEdge * 2.2))));
   }
 
   // 1. Native Chromium FaceDetector API (strictest hardware/ML face box)
