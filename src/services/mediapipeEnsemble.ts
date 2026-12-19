@@ -235,9 +235,9 @@ export function detectWithMediaPipe(
     }
 
     if (!yawFilter) {
-      yawFilter = new OneEuroFilter(nowMs, yawDeg, 1.0, 0.015, 1.0);
-      pitchFilter = new OneEuroFilter(nowMs, pitchDeg, 1.0, 0.01, 1.0);
-      rollFilter = new OneEuroFilter(nowMs, rollDeg, 1.0, 0.01, 1.0);
+      yawFilter = new OneEuroFilter(nowMs, yawDeg, 1.2, 0.025, 1.0);
+      pitchFilter = new OneEuroFilter(nowMs, pitchDeg, 1.2, 0.018, 1.0);
+      rollFilter = new OneEuroFilter(nowMs, rollDeg, 1.2, 0.018, 1.0);
     }
     const yOut = yawFilter.filter(nowMs, yawDeg);
     const pOut = pitchFilter!.filter(nowMs, pitchDeg);

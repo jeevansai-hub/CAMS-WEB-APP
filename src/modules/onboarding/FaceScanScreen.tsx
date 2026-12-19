@@ -517,11 +517,11 @@ export const FaceScanScreen: React.FC = () => {
     const stepTimer = window.setInterval(() => {
       setHoldProgress((prev) => {
         if (poseState.isProperFace && poseState.isAligned) {
-          return Math.min(100, prev + 25);
+          return Math.min(100, prev + 34);
         }
-        return Math.max(0, prev - 15);
+        return Math.max(0, prev - 20);
       });
-    }, 130);
+    }, 120);
 
     return () => window.clearInterval(stepTimer);
   }, [
@@ -1082,84 +1082,68 @@ export const FaceScanScreen: React.FC = () => {
             )}
           </div>
 
-          {/* Live ML & Environment Telemetry Chips */}
-          <div className="w-full grid grid-cols-4 gap-1 text-center">
+          {/* Minimal Real-Time Color Status Bar (Only Essential Signals) */}
+          <div className="w-full grid grid-cols-3 gap-xs text-center">
             <div
-              className={`rounded-sm py-1 px-1 border font-caption text-[11px] tabular-nums ${
+              className={`rounded-md py-1.5 px-xs border font-label text-[11px] tabular-nums transition-colors ${
                 poseState.faceCount === 1
-                  ? 'bg-success-container border-success/30 text-success'
+                  ? 'bg-success-container border-success/40 text-success'
                   : poseState.faceCount > 1
-                  ? 'bg-error-container border-error/40 text-error font-semibold'
+                  ? 'bg-error-container border-error text-error font-semibold animate-pulse'
                   : 'bg-surface-variant border-outline text-on-surface-variant'
               }`}
             >
-              Faces: {poseState.faceCount}/1
+              {poseState.faceCount > 1
+                ? `${poseState.faceCount} Faces!`
+                : poseState.faceCount === 1
+                ? '1/1 Face ✓'
+                : 'No Face'}
             </div>
-            <div
-              className={`rounded-sm py-1 px-1 border font-caption text-[11px] tabular-nums ${
-                poseState.brightnessScore >= 26
-                  ? 'bg-surface-variant border-outline text-on-surface'
-                  : 'bg-error-container border-error/40 text-error'
-              }`}
-            >
-              Light: {poseState.brightnessScore}%
-            </div>
-            <div
-              className={`rounded-sm py-1 px-1 border font-caption text-[11px] tabular-nums ${
-                poseState.sharpnessScore >= 18
-                  ? 'bg-surface-variant border-outline text-on-surface'
-                  : 'bg-error-container border-error/40 text-error'
-              }`}
-            >
-              Sharp: {poseState.sharpnessScore}%
-            </div>
-            <div
-              className={`rounded-sm py-1 px-1 border font-caption text-[11px] tabular-nums ${
-                poseState.identitySimilarity === null
-                  ? 'bg-surface-variant border-outline text-on-surface-variant'
-                  : poseState.identitySimilarity >= 72
-                  ? 'bg-success-container border-success/30 text-success'
-                  : 'bg-error-container border-error/40 text-error font-semibold'
-              }`}
-            >
-              ID: {poseState.identitySimilarity ?? 100}%
-            </div>
-          </div>
 
-          {/* Live 3-Segment Head Angle Indicator (-45° Left | 0° Front | +45° Right) */}
-          <div className="w-full flex items-center justify-between text-[11px] font-mono text-on-surface-variant px-xs">
-            <span>
+            <div
+              className={`rounded-md py-1.5 px-xs border font-mono text-[11px] font-semibold tabular-nums transition-colors ${
+                poseState.isProperFace && poseState.isAligned
+                  ? 'bg-success-container border-success/40 text-success'
+                  : Math.abs(poseState.yawDeg ?? 0) > 64
+                  ? 'bg-error-container border-error text-error'
+                  : 'bg-primary-container border-outline text-primary'
+              }`}
+            >
               Yaw:{' '}
-              <strong className="text-primary">
-                {poseState.yawDeg !== undefined
-                  ? `${poseState.yawDeg > 0 ? `+${poseState.yawDeg}` : poseState.yawDeg}°`
-                  : '0°'}
-              </strong>
-            </span>
-            <span>
-              Engine:{' '}
-              <strong className="text-on-surface">
-                {poseState.modelSource === 'mediapipe'
-                  ? 'MediaPipe 3D'
-                  : poseState.modelSource === 'native'
-                  ? 'Native ML'
-                  : 'Fast Fallback'}
-              </strong>
-            </span>
+              {poseState.yawDeg !== undefined
+                ? `${poseState.yawDeg > 0 ? `+${poseState.yawDeg}` : poseState.yawDeg}°`
+                : '0°'}
+            </div>
+
+            <div
+              className={`rounded-md py-1.5 px-xs border font-label text-[11px] transition-colors ${
+                poseState.brightnessScore < 22
+                  ? 'bg-error-container border-error text-error font-semibold'
+                  : poseState.sharpnessScore < 14
+                  ? 'bg-warning-container border-warning/50 text-warning font-semibold'
+                  : 'bg-success-container border-success/30 text-success'
+              }`}
+            >
+              {poseState.brightnessScore < 22
+                ? 'Too Dark'
+                : poseState.sharpnessScore < 14
+                ? 'Hold Still'
+                : 'Clear ✓'}
+            </div>
           </div>
 
           {/* Real-Time Yaw Alignment Gauge (-60° .. -45° .. 0° .. +45° .. +60°) */}
           {(() => {
-            const clampedYaw = Math.max(-60, Math.min(60, poseState.yawDeg ?? 0));
-            const dotLeftPct = ((clampedYaw + 60) / 120) * 100;
+            const clampedYaw = Math.max(-64, Math.min(64, poseState.yawDeg ?? 0));
+            const dotLeftPct = ((clampedYaw + 64) / 128) * 100;
             const zoneLeftPct =
               targetAngle === 'left'
-                ? ((-60 + 60) / 120) * 100
+                ? ((-64 + 64) / 128) * 100
                 : targetAngle === 'right'
-                ? ((22 + 60) / 120) * 100
-                : ((-12 + 60) / 120) * 100;
+                ? ((20 + 64) / 128) * 100
+                : ((-14 + 64) / 128) * 100;
             const zoneWidthPct =
-              targetAngle === 'front' ? (24 / 120) * 100 : (38 / 120) * 100;
+              targetAngle === 'front' ? (28 / 128) * 100 : (44 / 128) * 100;
             return (
               <div
                 aria-label="Live yaw angle meter"

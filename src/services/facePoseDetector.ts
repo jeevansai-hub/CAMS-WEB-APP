@@ -383,14 +383,14 @@ export async function detectFacePoseFromCanvas(
       }
     }
 
-    // Enter/Exit Hysteresis bands to stop boundary flickering:
-    // Front enter |yaw|<=11°, exit <=16° | Side enter 24°..58°, exit 18°..64°
+    // Fast sweet-spot pose gates with enter/exit hysteresis:
+    // Front: enter |yaw|<=14°, stay <=18° | Left/Right: enter 20°..64°, stay 16°..68°
     const degRounded = Math.round(mp.yawDeg);
     const absYaw = Math.abs(mp.yawDeg);
-    const frontMax = prevAligned && targetAngle === 'front' ? 16 : 11;
-    const sideMin = prevAligned && targetAngle !== 'front' ? 18 : 24;
-    const sideMax = prevAligned && targetAngle !== 'front' ? 64 : 58;
-    const isTooFast = mp.yawVelocityDegPerSec > 32;
+    const frontMax = prevAligned && targetAngle === 'front' ? 18 : 14;
+    const sideMin = prevAligned && targetAngle !== 'front' ? 16 : 20;
+    const sideMax = prevAligned && targetAngle !== 'front' ? 68 : 64;
+    const isTooFast = mp.yawVelocityDegPerSec > 55;
 
     const detectedAngle: FaceAngle | 'none' =
       mp.yawDeg <= -sideMin && mp.yawDeg >= -sideMax
@@ -438,15 +438,15 @@ export async function detectFacePoseFromCanvas(
     let directionIcon = decision.directionIcon;
 
     if (mp.faceCount === 1 && violation !== 'IDENTITY_MISMATCH' && violation !== 'POOR_LIGHTING' && violation !== 'OVEREXPOSED' && violation !== 'BLUR_DETECTED') {
-      if (absYaw > 64) {
+      if (absYaw > 68) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
         violation = 'WRONG_ANGLE';
         guidedText = `Too far sideways (${fmtDeg(degRounded)}) · Turn slightly back`;
-        overridePopup = `Over-rotated (${fmtDeg(degRounded)}) — keep head within ±60°`;
+        overridePopup = `Over-rotated (${fmtDeg(degRounded)}) — keep head within ±64°`;
         directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
-      } else if (Math.abs(mp.pitchDeg) > 28) {
+      } else if (Math.abs(mp.pitchDeg) > 30) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
@@ -454,12 +454,12 @@ export async function detectFacePoseFromCanvas(
         guidedText = mp.pitchDeg > 0 ? 'Lift chin slightly level' : 'Lower chin slightly level';
         overridePopup = null;
         directionIcon = 'warning';
-      } else if (Math.abs(mp.rollDeg) > 26) {
+      } else if (Math.abs(mp.rollDeg) > 28) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
         violation = 'WRONG_ANGLE';
-        guidedText = 'Keep your head upright';
+        guidedText = 'Keep head upright';
         overridePopup = null;
         directionIcon = 'warning';
       } else if (detectedAngle === targetAngle && isCentered && isTooFast) {
@@ -472,7 +472,7 @@ export async function detectFacePoseFromCanvas(
         directionIcon = 'center_focus_strong';
       } else if (detectedAngle === targetAngle && isCentered) {
         const targetStr = targetAngle === 'front' ? '0°' : targetAngle === 'left' ? '-45°' : '+45°';
-        guidedText = `Hold still · ${fmtDeg(degRounded)} (${targetStr}) ✓`;
+        guidedText = `HOLD STILL · ${fmtDeg(degRounded)} (${targetStr}) ✓`;
         isProperFace = true;
         isAligned = true;
         canCapture = true;
@@ -486,13 +486,13 @@ export async function detectFacePoseFromCanvas(
         violation = 'WRONG_ANGLE';
         overridePopup = null;
         if (targetAngle === 'front') {
-          guidedText = `Look straight at camera · 0° (now ${fmtDeg(degRounded)})`;
+          guidedText = `LOOK STRAIGHT · 0° (now ${fmtDeg(degRounded)})`;
           directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
         } else if (targetAngle === 'left') {
-          guidedText = `Turn slowly LEFT ← toward -45° (${fmtDeg(degRounded)})`;
+          guidedText = `← TURN LEFT · -45° (now ${fmtDeg(degRounded)})`;
           directionIcon = 'arrow_back';
         } else {
-          guidedText = `Turn slowly RIGHT → toward +45° (${fmtDeg(degRounded)})`;
+          guidedText = `TURN RIGHT → · +45° (now ${fmtDeg(degRounded)})`;
           directionIcon = 'arrow_forward';
         }
       }
