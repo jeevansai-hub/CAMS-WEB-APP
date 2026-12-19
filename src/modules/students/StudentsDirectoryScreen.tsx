@@ -29,7 +29,8 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
   const { navigate, switchTab, activeTab } = useRouter();
 
   const [pageTab, setPageTab] = useState<StudentsPageTab>('onboard');
-  const [onboardCategory, setOnboardCategory] = useState<'pending' | 'verified' | 'all'>('pending');
+  const [onboardCategory, setOnboardCategory] = useState<'all' | 'pending' | 'verified'>('all');
+  const [onboardSearch, setOnboardSearch] = useState('');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'onboarded'>('all');
   const [sectionFilter, setSectionFilter] = useState<'all' | 'AI&DS-A' | 'AI&DS-B' | 'AI&DS-C'>('all');
@@ -55,16 +56,22 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
     };
   }, [ecapDirectory]);
 
-  const onboardTabStudents = useMemo(
-    () =>
-      ecapDirectory.filter((s) => {
-        if (sectionFilter !== 'all' && s.section !== sectionFilter) return false;
-        if (onboardCategory === 'pending') return !s.faceOnboarded;
-        if (onboardCategory === 'verified') return s.faceOnboarded;
-        return true;
-      }),
-    [ecapDirectory, sectionFilter, onboardCategory]
-  );
+  const onboardTabStudents = useMemo(() => {
+    const q = onboardSearch.trim().toLowerCase();
+    return ecapDirectory.filter((s) => {
+      if (sectionFilter !== 'all' && s.section !== sectionFilter) return false;
+      if (onboardCategory === 'pending' && s.faceOnboarded) return false;
+      if (onboardCategory === 'verified' && !s.faceOnboarded) return false;
+      if (
+        q &&
+        !s.regNumber.toLowerCase().includes(q) &&
+        !s.name.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [ecapDirectory, sectionFilter, onboardCategory, onboardSearch]);
 
   const pendingStudents = useMemo(
     () =>
@@ -275,7 +282,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                 </button>
               </div>
 
-              {/* Clean Segmented Category Filter: Pending | Verified | All */}
+              {/* Clean Segmented Category Filter: All | Pending | Verified */}
               <div
                 role="tablist"
                 aria-label="Onboarding status category"
@@ -283,9 +290,9 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
               >
                 {(
                   [
+                    { id: 'all', label: `All (${ecapDirectory.length})`, icon: 'group' },
                     { id: 'pending', label: `Pending (${totalPendingCount})`, icon: 'schedule' },
                     { id: 'verified', label: `Verified (${onboardedCount})`, icon: 'verified' },
-                    { id: 'all', label: `All (${ecapDirectory.length})`, icon: 'group' },
                   ] as const
                 ).map((cat) => {
                   const active = onboardCategory === cat.id;
@@ -334,6 +341,14 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                   </button>
                 ))}
               </div>
+
+              <input
+                type="search"
+                value={onboardSearch}
+                onChange={(e) => setOnboardSearch(e.target.value)}
+                placeholder="Search roll no or student name in section…"
+                className="min-h-[42px] w-full px-md py-xs bg-surface border border-outline rounded-md font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary-blue focus:outline-none"
+              />
 
               {onboardTabStudents.length === 0 ? (
                 <div className="bg-surface border border-outline rounded-lg p-xl text-center flex flex-col items-center gap-xs">

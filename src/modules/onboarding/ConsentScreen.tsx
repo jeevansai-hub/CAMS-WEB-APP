@@ -102,8 +102,15 @@ export const ConsentScreen: React.FC = () => {
               : 'bg-muted-blue text-on-surface opacity-60 cursor-not-allowed'
           }`}
         >
-          <Icon name="photo_camera" className="text-[20px]" />
-          <span>Begin guided face scan</span>
+          <Icon
+            name={selectedEcapStudent?.faceOnboarded ? 'refresh' : 'photo_camera'}
+            className="text-[20px]"
+          />
+          <span>
+            {selectedEcapStudent?.faceOnboarded
+              ? 'Retake guided face scan'
+              : 'Begin guided face scan'}
+          </span>
         </button>
       </main>
     </div>
