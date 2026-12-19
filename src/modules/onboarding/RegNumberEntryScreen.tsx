@@ -15,6 +15,7 @@ export const RegNumberEntryScreen: React.FC = () => {
   const { navigate, goBack } = useRouter();
 
   const [sectionChip, setSectionChip] = useState<string>(onboardingScope.section || 'ALL');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'verified'>('all');
   const [quickFilter, setQuickFilter] = useState('');
 
   const normalizedScopeBatch = onboardingScope.batch.replace('-', '–');
@@ -25,7 +26,10 @@ export const RegNumberEntryScreen: React.FC = () => {
       s.batch === normalizedScopeBatch ||
       s.batch === onboardingScope.batch;
     const secMatch = sectionChip === 'ALL' || s.section === sectionChip;
-    if (!deptMatch || !batchMatch || !secMatch) return false;
+    const catMatch =
+      statusFilter === 'all' ||
+      (statusFilter === 'verified' ? s.faceOnboarded : !s.faceOnboarded);
+    if (!deptMatch || !batchMatch || !secMatch || !catMatch) return false;
     if (quickFilter.trim()) {
       const q = quickFilter.trim().toLowerCase();
       return s.regNumber.toLowerCase().includes(q) || s.name.toLowerCase().includes(q);
@@ -173,6 +177,41 @@ export const RegNumberEntryScreen: React.FC = () => {
             <span className="font-caption text-caption text-primary tabular-nums">
               {displayStudents.length} records
             </span>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Student verification category"
+            className="grid grid-cols-3 gap-xs bg-surface border border-outline rounded-lg p-1"
+          >
+            {(
+              [
+                { id: 'all', label: 'All', icon: 'group' },
+                { id: 'pending', label: 'Pending', icon: 'schedule' },
+                { id: 'verified', label: 'Verified', icon: 'verified' },
+              ] as const
+            ).map((cat) => {
+              const active = statusFilter === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setStatusFilter(cat.id)}
+                  className={`min-h-[36px] px-xs py-1 rounded-md font-label text-[12px] inline-flex items-center justify-center gap-1 transition-colors ${
+                    active
+                      ? cat.id === 'verified'
+                        ? 'bg-success text-white shadow-sm'
+                        : 'bg-primary text-on-primary shadow-sm'
+                      : 'text-on-surface-variant hover:bg-surface-variant'
+                  }`}
+                >
+                  <Icon name={cat.icon} className="text-[15px]" />
+                  <span>{cat.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-xs overflow-x-auto no-scrollbar">

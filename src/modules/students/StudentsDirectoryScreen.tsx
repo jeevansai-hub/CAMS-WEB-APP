@@ -29,6 +29,7 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
   const { navigate, switchTab, activeTab } = useRouter();
 
   const [pageTab, setPageTab] = useState<StudentsPageTab>('onboard');
+  const [onboardCategory, setOnboardCategory] = useState<'pending' | 'verified' | 'all'>('pending');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'onboarded'>('all');
   const [sectionFilter, setSectionFilter] = useState<'all' | 'AI&DS-A' | 'AI&DS-B' | 'AI&DS-C'>('all');
@@ -53,6 +54,17 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
       active = false;
     };
   }, [ecapDirectory]);
+
+  const onboardTabStudents = useMemo(
+    () =>
+      ecapDirectory.filter((s) => {
+        if (sectionFilter !== 'all' && s.section !== sectionFilter) return false;
+        if (onboardCategory === 'pending') return !s.faceOnboarded;
+        if (onboardCategory === 'verified') return s.faceOnboarded;
+        return true;
+      }),
+    [ecapDirectory, sectionFilter, onboardCategory]
+  );
 
   const pendingStudents = useMemo(
     () =>
@@ -244,11 +256,15 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
               </div>
             </section>
 
-            {/* Pending Onboarding Queue */}
+            {/* Onboarding Queue with Category Filters (Pending | Verified | All) */}
             <section className="flex flex-col gap-sm">
               <div className="flex items-center justify-between">
                 <h2 className="font-title text-title-lg text-on-surface">
-                  Pending face onboarding ({pendingStudents.length})
+                  {onboardCategory === 'verified'
+                    ? `Verified enrollments (${onboardTabStudents.length})`
+                    : onboardCategory === 'all'
+                    ? `All students (${onboardTabStudents.length})`
+                    : `Pending face onboarding (${onboardTabStudents.length})`}
                 </h2>
                 <button
                   type="button"
@@ -257,6 +273,42 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                 >
                   Open directory
                 </button>
+              </div>
+
+              {/* Clean Segmented Category Filter: Pending | Verified | All */}
+              <div
+                role="tablist"
+                aria-label="Onboarding status category"
+                className="grid grid-cols-3 gap-xs bg-surface border border-outline rounded-lg p-1 shadow-[0_1px_6px_rgba(18,48,71,0.04)]"
+              >
+                {(
+                  [
+                    { id: 'pending', label: `Pending (${totalPendingCount})`, icon: 'schedule' },
+                    { id: 'verified', label: `Verified (${onboardedCount})`, icon: 'verified' },
+                    { id: 'all', label: `All (${ecapDirectory.length})`, icon: 'group' },
+                  ] as const
+                ).map((cat) => {
+                  const active = onboardCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setOnboardCategory(cat.id)}
+                      className={`min-h-[38px] px-xs py-1 rounded-md font-label text-[12px] inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+                        active
+                          ? cat.id === 'verified'
+                            ? 'bg-success text-white shadow-sm'
+                            : 'bg-primary text-on-primary shadow-sm'
+                          : 'text-on-surface-variant hover:bg-surface-variant'
+                      }`}
+                    >
+                      <Icon name={cat.icon} className="text-[15px] shrink-0" />
+                      <span className="truncate">{cat.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="flex items-center gap-xs overflow-x-auto no-scrollbar">
@@ -283,26 +335,40 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                 ))}
               </div>
 
-              {pendingStudents.length === 0 ? (
+              {onboardTabStudents.length === 0 ? (
                 <div className="bg-surface border border-outline rounded-lg p-xl text-center flex flex-col items-center gap-xs">
-                  <Icon name="check_circle" className="text-[28px] text-success" />
+                  <Icon
+                    name={onboardCategory === 'verified' ? 'verified' : 'check_circle'}
+                    className="text-[28px] text-success"
+                  />
                   <span className="font-title text-title-lg text-on-surface">
-                    All students onboarded
+                    {onboardCategory === 'verified'
+                      ? 'No verified students in this section yet'
+                      : 'All students onboarded'}
                   </span>
                   <span className="font-body text-body-sm text-on-surface-variant">
-                    Every student in your assigned scope is verified.
+                    {onboardCategory === 'verified'
+                      ? 'Complete a 3-angle face scan to see verified enrollments here.'
+                      : 'Every student in your assigned scope is verified.'}
                   </span>
                 </div>
               ) : (
-                pendingStudents.map((student) => (
+                onboardTabStudents.map((student) => (
                   <article
                     key={student.regNumber}
                     className="bg-surface border border-outline rounded-lg p-lg shadow-[0_2px_10px_rgba(18,48,71,0.05)] flex items-center justify-between gap-md"
                   >
                     <div className="flex flex-col gap-xs min-w-0">
-                      <span className="font-mono text-label-sm text-primary tabular-nums">
-                        {student.regNumber}
-                      </span>
+                      <div className="flex items-center gap-xs flex-wrap">
+                        <span className="font-mono text-label-sm text-primary tabular-nums">
+                          {student.regNumber}
+                        </span>
+                        {student.faceOnboarded && (
+                          <span className="px-1.5 py-0.5 rounded-sm bg-success-container text-success font-caption text-[10px] font-semibold">
+                            Verified · v{student.faceExtraction?.version ?? 1}
+                          </span>
+                        )}
+                      </div>
                       <h3 className="font-title text-title-lg text-on-surface truncate">
                         {student.name}
                       </h3>
@@ -311,19 +377,41 @@ export const StudentsDirectoryScreen: React.FC<StudentsDirectoryScreenProps> = (
                       </span>
                     </div>
 
-                    {permissions.canOnboardStudent && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          lookupEcapStudent(student.regNumber);
-                          navigate('ecap-record');
-                        }}
-                        className="min-h-[44px] px-md bg-primary-container text-on-primary-container border border-outline rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:bg-soft-cyan shrink-0"
-                      >
-                        <Icon name="photo_camera" className="text-[17px] text-primary" />
-                        <span>Scan</span>
-                      </button>
-                    )}
+                    <div className="flex items-center gap-xs shrink-0">
+                      {student.faceOnboarded && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectEcapStudent(student.regNumber);
+                            navigate('student-detail');
+                          }}
+                          className="min-h-[40px] px-sm bg-surface-variant border border-outline text-on-surface rounded-lg font-label text-label-sm inline-flex items-center gap-xs hover:bg-primary-container"
+                        >
+                          <Icon name="folder_open" className="text-[16px]" />
+                          <span>View</span>
+                        </button>
+                      )}
+                      {permissions.canOnboardStudent && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            lookupEcapStudent(student.regNumber);
+                            navigate('ecap-record');
+                          }}
+                          className={`min-h-[40px] px-md rounded-lg font-label text-label-sm inline-flex items-center gap-xs shrink-0 transition-colors ${
+                            student.faceOnboarded
+                              ? 'bg-primary-container text-primary border border-outline hover:bg-soft-cyan'
+                              : 'bg-primary text-on-primary hover:opacity-95'
+                          }`}
+                        >
+                          <Icon
+                            name={student.faceOnboarded ? 'refresh' : 'photo_camera'}
+                            className="text-[17px]"
+                          />
+                          <span>{student.faceOnboarded ? 'Retake' : 'Scan'}</span>
+                        </button>
+                      )}
+                    </div>
                   </article>
                 ))
               )}
