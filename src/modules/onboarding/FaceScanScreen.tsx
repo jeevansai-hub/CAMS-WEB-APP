@@ -541,11 +541,11 @@ export const FaceScanScreen: React.FC = () => {
     const stepTimer = window.setInterval(() => {
       setHoldProgress((prev) => {
         if (poseState.isProperFace && poseState.isAligned) {
-          return Math.min(100, prev + 34);
+          return Math.min(100, prev + 35);
         }
-        return Math.max(0, prev - 20);
+        return Math.max(0, prev - 25);
       });
-    }, 120);
+    }, 100);
 
     return () => window.clearInterval(stepTimer);
   }, [
@@ -927,32 +927,40 @@ export const FaceScanScreen: React.FC = () => {
             }`}
           >
             <div className="flex items-center gap-sm min-w-0">
-              <span
-                className={`w-9 h-9 rounded-full bg-surface border border-outline/60 inline-flex items-center justify-center shrink-0 ${
+              {/* Visual Reference Pose Silhouette showing exact target head & shoulder orientation */}
+              <div
+                aria-hidden="true"
+                className={`w-11 h-11 rounded-lg bg-surface border border-outline/70 flex items-center justify-center shrink-0 overflow-hidden ${
                   poseState.isProperFace && poseState.isAligned
-                    ? 'text-success'
-                    : targetAngle === 'left'
-                    ? 'chevron-sweep-left text-primary'
-                    : targetAngle === 'right'
-                    ? 'chevron-sweep-right text-primary'
-                    : 'text-primary'
+                    ? 'border-success/60 bg-success-container/30'
+                    : ''
                 }`}
               >
-                <Icon
-                  name={
-                    isHardBlocked
-                      ? 'warning'
-                      : poseState.isProperFace && poseState.isAligned
-                      ? 'check_circle'
-                      : targetAngle === 'left'
-                      ? 'arrow_back'
-                      : targetAngle === 'right'
-                      ? 'arrow_forward'
-                      : 'face'
-                  }
-                  className="text-[20px]"
-                />
-              </span>
+                <svg viewBox="0 0 44 44" className="w-10 h-10">
+                  {targetAngle === 'front' ? (
+                    <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="22" cy="15" r="7" fill="currentColor" fillOpacity="0.1" />
+                      <circle cx="19.5" cy="14" r="0.8" fill="currentColor" />
+                      <circle cx="24.5" cy="14" r="0.8" fill="currentColor" />
+                      <path d="M10 38c0-6.5 5.4-11 12-11s12 4.5 12 11" />
+                    </g>
+                  ) : targetAngle === 'left' ? (
+                    <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M23 8c-4.5 0-7.5 3.2-7.5 7.2 0 1.4-1.2 2.4-2.2 3.1 1 .9 2 1.2 2.4 2.2.7 1.7 2.5 2.5 4.8 2.5 3.6 0 6.5-3.1 6.5-7.5S26.6 8 23 8z" fill="currentColor" fillOpacity="0.1" />
+                      <circle cx="18.2" cy="14" r="0.8" fill="currentColor" />
+                      <path d="M12 38c1-6.5 5.2-10.5 11.5-10.5 5.5 0 9.5 4 10.5 10.5" />
+                      <path d="M11 10l-4 3 4 3" className="chevron-sweep-left" />
+                    </g>
+                  ) : (
+                    <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21 8c4.5 0 7.5 3.2 7.5 7.2 0 1.4 1.2 2.4 2.2 3.1-1 .9-2 1.2-2.4 2.2-.7 1.7-2.5 2.5-4.8 2.5-3.6 0-6.5-3.1-6.5-7.5S17.4 8 21 8z" fill="currentColor" fillOpacity="0.1" />
+                      <circle cx="25.8" cy="14" r="0.8" fill="currentColor" />
+                      <path d="M10 38c1-6.5 5-10.5 10.5-10.5 6.3 0 10.5 4 11.5 10.5" />
+                      <path d="M33 10l4 3-4 3" className="chevron-sweep-right" />
+                    </g>
+                  )}
+                </svg>
+              </div>
               <div className="flex flex-col min-w-0">
                 <span className="font-label text-[13px] font-semibold truncate">
                   {targetAngle === 'front'
@@ -1073,7 +1081,7 @@ export const FaceScanScreen: React.FC = () => {
                   strokeDasharray="764"
                   strokeDashoffset={764 - (764 * Math.min(100, holdProgress)) / 100}
                   transform="rotate(-90 150 169)"
-                  className="transition-[stroke-dashoffset] duration-150 ease-out"
+                  className="transition-[stroke-dashoffset] duration-100 ease-out"
                 />
               )}
             </svg>
@@ -1195,7 +1203,7 @@ export const FaceScanScreen: React.FC = () => {
               className={`rounded-md py-1.5 px-xs border font-mono text-[11px] font-semibold tabular-nums transition-colors ${
                 poseState.isProperFace && poseState.isAligned
                   ? 'bg-success-container border-success/40 text-success'
-                  : Math.abs(poseState.yawDeg ?? 0) > 64
+                  : Math.abs(poseState.yawDeg ?? 0) > 80
                   ? 'bg-error-container border-error text-error'
                   : 'bg-primary-container border-outline text-primary'
               }`}
@@ -1223,18 +1231,18 @@ export const FaceScanScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Real-Time Yaw Alignment Gauge (-60° .. -45° .. 0° .. +45° .. +60°) */}
+          {/* Real-Time Yaw Alignment Gauge (-80° .. -45° .. 0° .. +45° .. +80°) */}
           {(() => {
-            const clampedYaw = Math.max(-64, Math.min(64, poseState.yawDeg ?? 0));
-            const dotLeftPct = ((clampedYaw + 64) / 128) * 100;
+            const clampedYaw = Math.max(-80, Math.min(80, poseState.yawDeg ?? 0));
+            const dotLeftPct = ((clampedYaw + 80) / 160) * 100;
             const zoneLeftPct =
               targetAngle === 'left'
-                ? ((-64 + 64) / 128) * 100
+                ? ((-76 + 80) / 160) * 100
                 : targetAngle === 'right'
-                ? ((20 + 64) / 128) * 100
-                : ((-14 + 64) / 128) * 100;
+                ? ((22 + 80) / 160) * 100
+                : ((-15 + 80) / 160) * 100;
             const zoneWidthPct =
-              targetAngle === 'front' ? (28 / 128) * 100 : (44 / 128) * 100;
+              targetAngle === 'front' ? (30 / 160) * 100 : (54 / 160) * 100;
             return (
               <div
                 aria-label="Live yaw angle meter"

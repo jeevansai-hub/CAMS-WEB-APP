@@ -86,9 +86,9 @@ export function preloadMediaPipeEnsemble(): Promise<FaceLandmarker | null> {
         },
         runningMode: 'VIDEO',
         numFaces: 2,
-        minFaceDetectionConfidence: 0.52,
-        minFacePresenceConfidence: 0.52,
-        minTrackingConfidence: 0.52,
+        minFaceDetectionConfidence: 0.50,
+        minFacePresenceConfidence: 0.42,
+        minTrackingConfidence: 0.42,
         outputFacialTransformationMatrixes: true,
       });
       landmarkerInstance = instance;
@@ -104,9 +104,9 @@ export function preloadMediaPipeEnsemble(): Promise<FaceLandmarker | null> {
           },
           runningMode: 'VIDEO',
           numFaces: 2,
-          minFaceDetectionConfidence: 0.52,
-          minFacePresenceConfidence: 0.52,
-          minTrackingConfidence: 0.52,
+          minFaceDetectionConfidence: 0.50,
+          minFacePresenceConfidence: 0.42,
+          minTrackingConfidence: 0.42,
           outputFacialTransformationMatrixes: true,
         });
         landmarkerInstance = cpuInstance;

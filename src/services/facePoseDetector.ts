@@ -386,13 +386,14 @@ export async function detectFacePoseFromCanvas(
     }
 
     // Fast sweet-spot pose gates with enter/exit hysteresis:
-    // Front: enter |yaw|<=14°, stay <=18° | Left/Right: enter 20°..64°, stay 16°..68°
+    // Front: enter |yaw|<=15°, stay <=19° | Left/Right: enter 22°..76°, stay 18°..80°
+    // Supports both 3/4 (45°) and deeper side-profile (60°-75°) reference poses smoothly.
     const degRounded = Math.round(mp.yawDeg);
     const absYaw = Math.abs(mp.yawDeg);
-    const frontMax = prevAligned && targetAngle === 'front' ? 18 : 14;
-    const sideMin = prevAligned && targetAngle !== 'front' ? 16 : 20;
-    const sideMax = prevAligned && targetAngle !== 'front' ? 68 : 64;
-    const isTooFast = mp.yawVelocityDegPerSec > 55;
+    const frontMax = prevAligned && targetAngle === 'front' ? 19 : 15;
+    const sideMin = prevAligned && targetAngle !== 'front' ? 18 : 22;
+    const sideMax = prevAligned && targetAngle !== 'front' ? 80 : 76;
+    const isTooFast = mp.yawVelocityDegPerSec > 65;
 
     const detectedAngle: FaceAngle | 'none' =
       mp.yawDeg <= -sideMin && mp.yawDeg >= -sideMax
@@ -464,13 +465,13 @@ export async function detectFacePoseFromCanvas(
         guidedText = 'Center your face inside the oval';
         overridePopup = null;
         directionIcon = 'center_focus_strong';
-      } else if (absYaw > 68) {
+      } else if (absYaw > 80) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
         violation = 'WRONG_ANGLE';
-        guidedText = 'Turn back slightly — half-turn only';
-        overridePopup = `Over-rotated (${fmtDeg(degRounded)}) — turn back slightly toward camera`;
+        guidedText = 'Turn back slightly toward camera';
+        overridePopup = `Turned too far (${fmtDeg(degRounded)}) — keep profile visible`;
         directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
       } else if (Math.abs(mp.pitchDeg) > 30) {
         isProperFace = false;
