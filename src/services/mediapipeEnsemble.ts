@@ -2,11 +2,59 @@ import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 
 export interface MediaPipePoseResult {
   faceCount: number;
-  yawDeg: number; // Negative = left (-30°), 0 = front (0°), Positive = right (+30°)
+  yawDeg: number; // Smoothed: Negative = left (-45°), 0 = front (0°), Positive = right (+45°)
   pitchDeg: number;
   rollDeg: number;
+  yawVelocityDegPerSec: number;
   faceBox?: { x: number; y: number; width: number; height: number };
   landmarkSignature: number[] | null;
+}
+
+class OneEuroFilter {
+  private minCutOff: number;
+  private beta: number;
+  private dCutOff: number;
+  private xPrev: number;
+  private dxPrev = 0;
+  private tPrev: number;
+
+  constructor(t0: number, x0: number, minCutOff = 1.0, beta = 0.015, dCutOff = 1.0) {
+    this.tPrev = t0;
+    this.xPrev = x0;
+    this.minCutOff = minCutOff;
+    this.beta = beta;
+    this.dCutOff = dCutOff;
+  }
+
+  private alpha(cutoff: number, dtSec: number): number {
+    const tau = 1.0 / (2.0 * Math.PI * cutoff);
+    return 1.0 / (1.0 + tau / dtSec);
+  }
+
+  filter(tMs: number, x: number): { value: number; velocity: number } {
+    const dtSec = (tMs - this.tPrev) / 1000;
+    if (dtSec <= 0.001) return { value: this.xPrev, velocity: this.dxPrev };
+    const aD = this.alpha(this.dCutOff, dtSec);
+    const dx = (x - this.xPrev) / dtSec;
+    const dxHat = aD * dx + (1.0 - aD) * this.dxPrev;
+    const cutoff = this.minCutOff + this.beta * Math.abs(dxHat);
+    const a = this.alpha(cutoff, dtSec);
+    const xHat = a * x + (1.0 - a) * this.xPrev;
+    this.xPrev = xHat;
+    this.dxPrev = dxHat;
+    this.tPrev = tMs;
+    return { value: xHat, velocity: dxHat };
+  }
+}
+
+let yawFilter: OneEuroFilter | null = null;
+let pitchFilter: OneEuroFilter | null = null;
+let rollFilter: OneEuroFilter | null = null;
+
+export function resetPoseFilters(): void {
+  yawFilter = null;
+  pitchFilter = null;
+  rollFilter = null;
 }
 
 const WASM_CDN =
@@ -131,11 +179,13 @@ export function detectWithMediaPipe(
     const results = landmarkerInstance.detectForVideo(canvas, nowMs);
     const faceCount = results.faceLandmarks?.length ?? 0;
     if (faceCount === 0) {
+      resetPoseFilters();
       return {
         faceCount: 0,
         yawDeg: 0,
         pitchDeg: 0,
         rollDeg: 0,
+        yawVelocityDegPerSec: 0,
         landmarkSignature: null,
       };
     }
@@ -184,11 +234,21 @@ export function detectWithMediaPipe(
       yawDeg = Number((((nose.x - midX) / halfSpan) * 35).toFixed(1));
     }
 
+    if (!yawFilter) {
+      yawFilter = new OneEuroFilter(nowMs, yawDeg, 1.0, 0.015, 1.0);
+      pitchFilter = new OneEuroFilter(nowMs, pitchDeg, 1.0, 0.01, 1.0);
+      rollFilter = new OneEuroFilter(nowMs, rollDeg, 1.0, 0.01, 1.0);
+    }
+    const yOut = yawFilter.filter(nowMs, yawDeg);
+    const pOut = pitchFilter!.filter(nowMs, pitchDeg);
+    const rOut = rollFilter!.filter(nowMs, rollDeg);
+
     return {
       faceCount,
-      yawDeg,
-      pitchDeg,
-      rollDeg,
+      yawDeg: Number(yOut.value.toFixed(1)),
+      pitchDeg: Number(pOut.value.toFixed(1)),
+      rollDeg: Number(rOut.value.toFixed(1)),
+      yawVelocityDegPerSec: Number(Math.abs(yOut.velocity).toFixed(1)),
       faceBox: {
         x: Math.max(0, minX),
         y: Math.max(0, minY),

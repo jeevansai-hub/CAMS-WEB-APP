@@ -304,7 +304,8 @@ function buildPoseDecision(params: {
 export async function detectFacePoseFromCanvas(
   canvas: HTMLCanvasElement,
   targetAngle: FaceAngle,
-  referenceSignature: number[] | null = null
+  referenceSignature: number[] | null = null,
+  prevAligned = false
 ): Promise<PoseDetectionResult> {
   const w = canvas.width;
   const h = canvas.height;
@@ -382,16 +383,21 @@ export async function detectFacePoseFromCanvas(
       }
     }
 
-    // Sweet-spot CCTV-optimal pose gates (distinct 3/4 angles without getting stuck):
-    // Front: |yaw| <= 12° | Left: -62° <= yaw <= -22° | Right: +22° <= yaw <= +62°
+    // Enter/Exit Hysteresis bands to stop boundary flickering:
+    // Front enter |yaw|<=11°, exit <=16° | Side enter 24°..58°, exit 18°..64°
     const degRounded = Math.round(mp.yawDeg);
     const absYaw = Math.abs(mp.yawDeg);
+    const frontMax = prevAligned && targetAngle === 'front' ? 16 : 11;
+    const sideMin = prevAligned && targetAngle !== 'front' ? 18 : 24;
+    const sideMax = prevAligned && targetAngle !== 'front' ? 64 : 58;
+    const isTooFast = mp.yawVelocityDegPerSec > 32;
+
     const detectedAngle: FaceAngle | 'none' =
-      mp.yawDeg <= -22 && mp.yawDeg >= -62
+      mp.yawDeg <= -sideMin && mp.yawDeg >= -sideMax
         ? 'left'
-        : mp.yawDeg >= 22 && mp.yawDeg <= 62
+        : mp.yawDeg >= sideMin && mp.yawDeg <= sideMax
         ? 'right'
-        : absYaw <= 12
+        : absYaw <= frontMax
         ? 'front'
         : 'none';
     const yawOffset = Math.max(-1, Math.min(1, mp.yawDeg / 55));
@@ -432,7 +438,7 @@ export async function detectFacePoseFromCanvas(
     let directionIcon = decision.directionIcon;
 
     if (mp.faceCount === 1 && violation !== 'IDENTITY_MISMATCH' && violation !== 'POOR_LIGHTING' && violation !== 'OVEREXPOSED' && violation !== 'BLUR_DETECTED') {
-      if (absYaw > 62) {
+      if (absYaw > 64) {
         isProperFace = false;
         isAligned = false;
         canCapture = false;
@@ -456,9 +462,17 @@ export async function detectFacePoseFromCanvas(
         guidedText = 'Keep your head upright';
         overridePopup = null;
         directionIcon = 'warning';
+      } else if (detectedAngle === targetAngle && isCentered && isTooFast) {
+        isProperFace = false;
+        isAligned = true;
+        canCapture = false;
+        violation = 'NONE';
+        overridePopup = null;
+        guidedText = `Slow down & hold still (${fmtDeg(degRounded)})`;
+        directionIcon = 'center_focus_strong';
       } else if (detectedAngle === targetAngle && isCentered) {
         const targetStr = targetAngle === 'front' ? '0°' : targetAngle === 'left' ? '-45°' : '+45°';
-        guidedText = `Hold steady · ${fmtDeg(degRounded)} (Target ${targetStr}) ✓`;
+        guidedText = `Hold still · ${fmtDeg(degRounded)} (${targetStr}) ✓`;
         isProperFace = true;
         isAligned = true;
         canCapture = true;
@@ -472,13 +486,13 @@ export async function detectFacePoseFromCanvas(
         violation = 'WRONG_ANGLE';
         overridePopup = null;
         if (targetAngle === 'front') {
-          guidedText = `Return to 0° center (now ${fmtDeg(degRounded)})`;
+          guidedText = `Look straight at camera · 0° (now ${fmtDeg(degRounded)})`;
           directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
         } else if (targetAngle === 'left') {
-          guidedText = `Turn left toward -45° (now ${fmtDeg(degRounded)})`;
+          guidedText = `Turn slowly LEFT ← toward -45° (${fmtDeg(degRounded)})`;
           directionIcon = 'arrow_back';
         } else {
-          guidedText = `Turn right toward +45° (now ${fmtDeg(degRounded)})`;
+          guidedText = `Turn slowly RIGHT → toward +45° (${fmtDeg(degRounded)})`;
           directionIcon = 'arrow_forward';
         }
       }

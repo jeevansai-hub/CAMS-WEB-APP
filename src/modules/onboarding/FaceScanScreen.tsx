@@ -16,7 +16,10 @@ import {
   detectFacePoseFromCanvas,
   type PoseDetectionResult,
 } from '@/services/facePoseDetector';
-import { preloadMediaPipeEnsemble } from '@/services/mediapipeEnsemble';
+import {
+  preloadMediaPipeEnsemble,
+  resetPoseFilters,
+} from '@/services/mediapipeEnsemble';
 import {
   prefetchOnboardingPresign,
   uploadOnboardingAssets,
@@ -198,16 +201,37 @@ export const FaceScanScreen: React.FC = () => {
     );
   }, [cameraMode, targetAngle, student]);
 
-  // Non-overlapping real-time single-face, pose, identity, and environment loop.
-  // Schedules next tick ONLY after current inference completes to eliminate lag/jank.
+  // Non-overlapping real-time detection loop synced to camera frames via
+  // requestVideoFrameCallback (falls back to adaptive setTimeout if unsupported).
   useEffect(() => {
     if (cameraMode === 'loading' || allCaptured) return;
     let cancelled = false;
     let timerId: number | undefined;
+    let rvfcId: number | undefined;
+    let prevAligned = false;
+    resetPoseFilters();
+
+    const videoEl = videoRef.current as
+      | (HTMLVideoElement & {
+          requestVideoFrameCallback?: (cb: () => void) => number;
+          cancelVideoFrameCallback?: (id: number) => void;
+        })
+      | null;
 
     const scheduleNext = (delayMs: number) => {
       if (cancelled) return;
-      timerId = window.setTimeout(() => void runDetection(), delayMs);
+      if (
+        cameraMode === 'camera' &&
+        videoEl &&
+        typeof videoEl.requestVideoFrameCallback === 'function'
+      ) {
+        timerId = window.setTimeout(() => {
+          if (cancelled || !videoEl.requestVideoFrameCallback) return;
+          rvfcId = videoEl.requestVideoFrameCallback(() => void runDetection());
+        }, delayMs);
+      } else {
+        timerId = window.setTimeout(() => void runDetection(), delayMs);
+      }
     };
 
     const runDetection = async () => {
@@ -220,7 +244,7 @@ export const FaceScanScreen: React.FC = () => {
       const ac = analysisCanvasRef.current;
       const ctx = ac.getContext('2d', { willReadFrequently: true });
       if (!ctx) {
-        scheduleNext(200);
+        scheduleNext(180);
         return;
       }
 
@@ -234,7 +258,7 @@ export const FaceScanScreen: React.FC = () => {
       } else if (cameraMode === 'synthetic' && previewCanvasRef.current) {
         ctx.drawImage(previewCanvasRef.current, 0, 0, ac.width, ac.height);
       } else {
-        scheduleNext(180);
+        scheduleNext(160);
         return;
       }
 
@@ -242,8 +266,10 @@ export const FaceScanScreen: React.FC = () => {
       const result = await detectFacePoseFromCanvas(
         ac,
         targetAngle,
-        referenceSignatureRef.current
+        referenceSignatureRef.current,
+        prevAligned
       );
+      prevAligned = result.isAligned;
       const elapsed = performance.now() - startMs;
 
       if (!cancelled) {
@@ -273,14 +299,16 @@ export const FaceScanScreen: React.FC = () => {
         }
       }
 
-      // Adaptive cooldown: keep CPU breathing smoothly on slower devices
-      scheduleNext(elapsed > 80 ? 200 : 120);
+      scheduleNext(elapsed > 70 ? 150 : 90);
     };
 
     void runDetection();
     return () => {
       cancelled = true;
       if (timerId !== undefined) window.clearTimeout(timerId);
+      if (rvfcId !== undefined && videoEl?.cancelVideoFrameCallback) {
+        videoEl.cancelVideoFrameCallback(rvfcId);
+      }
     };
   }, [cameraMode, facing, targetAngle, allCaptured, student, logScanViolation]);
 
@@ -863,6 +891,59 @@ export const FaceScanScreen: React.FC = () => {
           </div>
         )}
 
+        {/* Clear Visual Step Instruction Banner for Easy Scanning */}
+        {!allCaptured && (
+          <div
+            className={`rounded-lg px-md py-sm border flex items-center justify-between gap-sm transition-colors ${
+              isHardBlocked
+                ? 'bg-error-container border-error/50 text-error'
+                : poseState.isProperFace && poseState.isAligned
+                ? 'bg-success-container border-success/50 text-success'
+                : 'bg-primary-container border-outline text-on-primary-container'
+            }`}
+          >
+            <div className="flex items-center gap-sm min-w-0">
+              <span className="w-8 h-8 rounded-full bg-surface border border-outline/60 inline-flex items-center justify-center shrink-0">
+                <Icon
+                  name={
+                    isHardBlocked
+                      ? 'warning'
+                      : poseState.isProperFace && poseState.isAligned
+                      ? 'check_circle'
+                      : targetAngle === 'left'
+                      ? 'arrow_back'
+                      : targetAngle === 'right'
+                      ? 'arrow_forward'
+                      : 'face'
+                  }
+                  className="text-[20px]"
+                />
+              </span>
+              <div className="flex flex-col min-w-0">
+                <span className="font-label text-[13px] font-semibold truncate">
+                  {targetAngle === 'front'
+                    ? 'Step 1/3 · Look Straight (0°)'
+                    : targetAngle === 'left'
+                    ? 'Step 2/3 · Turn Slowly LEFT (-45°)'
+                    : 'Step 3/3 · Turn Slowly RIGHT (+45°)'}
+                </span>
+                <span className="font-caption text-[11px] opacity-90 truncate">
+                  {poseState.isProperFace && poseState.isAligned
+                    ? 'Hold still for instant sharp capture…'
+                    : targetAngle === 'front'
+                    ? 'Keep face centered & eyes looking at lens'
+                    : targetAngle === 'left'
+                    ? 'Turn head slightly left, keep both shoulders relaxed'
+                    : 'Turn head slightly right, keep both shoulders relaxed'}
+                </span>
+              </div>
+            </div>
+            <span className="font-mono text-[11px] font-semibold px-xs py-0.5 rounded-sm bg-surface/80 border border-outline/60 shrink-0 tabular-nums">
+              {capturedCount}/3
+            </span>
+          </div>
+        )}
+
         {/* Viewfinder Card with Green/Red Rounding Frame & Live HUD */}
         <article className="bg-surface border border-outline rounded-lg p-md shadow-[0_2px_10px_rgba(18,48,71,0.06)] flex flex-col items-center gap-md">
           <div
@@ -884,6 +965,35 @@ export const FaceScanScreen: React.FC = () => {
                 cameraMode === 'synthetic' ? 'block' : 'hidden'
               }`}
             />
+
+            {/* Big Directional Arrow Overlay for Left / Center / Right */}
+            {!allCaptured && !isHardBlocked && (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full flex items-center justify-center shadow-md transition-all ${
+                  poseState.isProperFace && poseState.isAligned
+                    ? 'left-1/2 -translate-x-1/2 bg-success text-white'
+                    : targetAngle === 'left'
+                    ? 'left-2 bg-primary/90 text-white animate-pulse'
+                    : targetAngle === 'right'
+                    ? 'right-2 bg-primary/90 text-white animate-pulse'
+                    : 'left-1/2 -translate-x-1/2 bg-primary/85 text-white'
+                }`}
+              >
+                <Icon
+                  name={
+                    poseState.isProperFace && poseState.isAligned
+                      ? 'check'
+                      : targetAngle === 'left'
+                      ? 'west'
+                      : targetAngle === 'right'
+                      ? 'east'
+                      : 'filter_center_focus'
+                  }
+                  className="text-[22px]"
+                />
+              </div>
+            )}
 
             {/* Green / Red Dynamic Oval Rounding Face Guide */}
             <div
