@@ -25,6 +25,7 @@ export interface PoseDetectionResult {
   yawOffset: number; // -1 (left) to +1 (right)
   yawDeg?: number; // Exact head yaw in degrees (-30° Left, 0° Front, +30° Right)
   modelSource?: 'mediapipe' | 'native' | 'heuristic';
+  fusedModelsLabel?: string;
   guidanceText: string;
   directionIcon:
     | 'arrow_back'
@@ -63,6 +64,7 @@ declare global {
 }
 
 let cachedNativeDetector: NativeFaceDetector | null | undefined;
+let fusionCheckCounter = 0;
 
 function getNativeDetector(): NativeFaceDetector | null {
   if (cachedNativeDetector !== undefined) return cachedNativeDetector;
@@ -444,6 +446,8 @@ export async function detectFacePoseFromCanvas(
       !isTooFar &&
       !isTooClose;
 
+    let profileBiasDeg = 0;
+    let hasProfileFusion = false;
     if (ctx) {
       const bx = Math.max(0, Math.floor(box.x * w));
       const by = Math.max(0, Math.floor(box.y * h));
@@ -454,6 +458,9 @@ export async function detectFacePoseFromCanvas(
       let bEdge = 0;
       let bCnt = 0;
       let prevL = 0;
+      let leftEnergy = 0;
+      let rightEnergy = 0;
+      const midPx = bw / 2;
       for (let py = 0; py < bh; py += 6) {
         for (let px = 0; px < bw; px += 6) {
           const i = (py * bw + px) * 4;
@@ -462,22 +469,52 @@ export async function detectFacePoseFromCanvas(
           if (bCnt > 0) bEdge += Math.abs(l - prevL);
           prevL = l;
           bCnt++;
+          const wt = l < 96 ? 1.4 : 1.0;
+          if (px < midPx) leftEnergy += wt;
+          else rightEnergy += wt;
         }
       }
       if (bCnt > 4) {
         brightnessScore = Math.min(99, Math.max(8, Math.round((bLuma / bCnt / 255) * 100 + 14)));
         sharpnessScore = Math.min(99, Math.max(10, Math.round(30 + Math.min(64, (bEdge / bCnt) * 2.4))));
+        const asym = (rightEnergy - leftEnergy) / Math.max(1, leftEnergy + rightEnergy);
+        profileBiasDeg = Math.max(-105, Math.min(105, asym * 190));
+        hasProfileFusion = Math.abs(mp.yawDeg) >= 28 && Math.sign(profileBiasDeg) === Math.sign(mp.yawDeg);
       }
     }
 
+    // Throttled hardware Native FaceDetector cross-check every 4th frame for 2-face safety
+    let fusedFaceCount = mp.faceCount;
+    let usedNativeCrossCheck = false;
+    fusionCheckCounter = (fusionCheckCounter + 1) % 4;
+    if (fusionCheckCounter === 0 && mp.faceCount === 1) {
+      const detector = getNativeDetector();
+      if (detector) {
+        try {
+          const nativeFaces = await detector.detect(canvas);
+          if (nativeFaces.length > 1) {
+            fusedFaceCount = nativeFaces.length;
+          }
+          usedNativeCrossCheck = true;
+        } catch {
+          // ignore native cross-check error
+        }
+      }
+    }
+
+    // Fuse MediaPipe 3D yaw with single-pass Profile Asymmetry when turning >= 28°
+    const fusedYawDeg = hasProfileFusion
+      ? mp.yawDeg * 0.78 + profileBiasDeg * 0.22
+      : mp.yawDeg;
+
     // 3-angle pose gates with natural variation & enter/exit hysteresis:
-    // Front: -15°..+15° | Left side: -50°..-110° | Right side: +50°..+110°
-    const degRounded = Math.round(mp.yawDeg);
-    const absYaw = Math.abs(mp.yawDeg);
+    // Front: -16°..+16° | Left side: -35°..-110° | Right side: +35°..+110°
+    const degRounded = Math.round(fusedYawDeg);
+    const absYaw = Math.abs(fusedYawDeg);
     const isTooFast = mp.yawVelocityDegPerSec > 80;
 
-    const detectedAngle = classifyYawDeg(mp.yawDeg, targetAngle, prevAligned);
-    const yawOffset = Math.max(-1, Math.min(1, mp.yawDeg / 90));
+    const detectedAngle = classifyYawDeg(fusedYawDeg, targetAngle, prevAligned);
+    const yawOffset = Math.max(-1, Math.min(1, fusedYawDeg / 90));
 
     const liveSignature =
       mp.landmarkSignature ??
@@ -496,7 +533,7 @@ export async function detectFacePoseFromCanvas(
 
     const decision = buildPoseDecision({
       targetAngle,
-      faceCount: mp.faceCount,
+      faceCount: fusedFaceCount,
       detectedAngle,
       isCentered,
       centerShiftX,
@@ -613,9 +650,9 @@ export async function detectFacePoseFromCanvas(
     }
 
     const acceptanceScore = computeAcceptanceScore({
-      faceCount: mp.faceCount,
+      faceCount: fusedFaceCount,
       targetAngle,
-      yawDeg: mp.yawDeg,
+      yawDeg: fusedYawDeg,
       brightnessScore,
       sharpnessScore,
       isCentered,
@@ -623,14 +660,19 @@ export async function detectFacePoseFromCanvas(
     });
 
     return {
-      faceCount: mp.faceCount,
+      faceCount: fusedFaceCount,
       faceDetected: true,
       detectedAngle,
       isCentered,
       yawOffset,
       yawDeg: degRounded,
       modelSource: 'mediapipe',
-      confidence: mp.faceCount === 1 ? 99 : 0,
+      fusedModelsLabel: usedNativeCrossCheck
+        ? 'MediaPipe + Native'
+        : hasProfileFusion
+        ? 'MediaPipe + Profile'
+        : 'MediaPipe 478-pt',
+      confidence: fusedFaceCount === 1 ? 99 : 0,
       brightnessScore,
       sharpnessScore,
       identitySimilarity,
@@ -782,6 +824,7 @@ export async function detectFacePoseFromCanvas(
         yawOffset: clampedOffset,
         yawDeg: estYawDeg,
         modelSource: 'native',
+        fusedModelsLabel: 'Native + Profile',
         confidence: faceCount === 1 ? 97 : 0,
         brightnessScore,
         sharpnessScore,
@@ -1027,6 +1070,7 @@ export async function detectFacePoseFromCanvas(
     yawOffset,
     yawDeg: estYawDeg,
     modelSource: 'heuristic',
+    fusedModelsLabel: 'Profile Heuristic',
     confidence: faceCount === 1 ? 94 : 0,
     brightnessScore,
     sharpnessScore,

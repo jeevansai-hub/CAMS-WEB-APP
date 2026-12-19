@@ -1177,10 +1177,21 @@ export const FaceScanScreen: React.FC = () => {
               />
             )}
 
-            {/* Top Viewfinder Controls: Target Pose + Front/Back Switch */}
-            <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-xs">
-              <span className="px-sm py-1 rounded-full bg-[#123047]/85 text-white font-label text-[11px] truncate">
-                Target: {allCaptured ? 'Complete' : currentTarget.label}
+            {/* Top Viewfinder Controls: Glassmorphic Target Pill + Front/Back Switch */}
+            <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-xs z-20">
+              <span className="px-sm py-1 rounded-full backdrop-blur-md bg-[#123047]/80 border border-white/15 text-white font-label text-[11px] inline-flex items-center gap-1.5 truncate shadow-sm">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    allCaptured || poseState.canCapture
+                      ? 'bg-success animate-pulse'
+                      : isHardBlocked
+                      ? 'bg-error animate-pulse'
+                      : 'bg-primary-blue'
+                  }`}
+                />
+                <span className="truncate">
+                  {allCaptured ? '3/3 Ready' : currentTarget.label}
+                </span>
               </span>
 
               <button
@@ -1191,7 +1202,7 @@ export const FaceScanScreen: React.FC = () => {
                 aria-label={`Switch camera (currently ${
                   facing === 'user' ? 'Front' : 'Back'
                 })`}
-                className="min-h-[36px] px-sm rounded-full bg-surface/95 border border-outline text-on-surface font-label text-[11px] inline-flex items-center gap-1 shadow-sm hover:bg-primary-container shrink-0"
+                className="min-h-[34px] px-sm rounded-full backdrop-blur-md bg-surface/90 border border-outline text-on-surface font-label text-[11px] inline-flex items-center gap-1 shadow-sm hover:bg-primary-container shrink-0"
               >
                 <Icon name="flip_camera_android" className="text-[16px] text-primary" />
                 <span>{facing === 'user' ? 'Front' : 'Back'}</span>
@@ -1427,8 +1438,8 @@ export const FaceScanScreen: React.FC = () => {
           </div>
 
           <div className="w-full bg-surface-variant border border-outline rounded-md px-md py-xs flex items-center justify-between gap-sm">
-            <span className="font-mono text-[11px] text-on-surface-variant truncate">
-              {folderPath}/
+            <span className="font-mono text-[10px] text-on-surface-variant truncate">
+              AI: {poseState.fusedModelsLabel ?? 'MediaPipe + Profile'} · {folderPath}/
             </span>
             <span className="font-label text-label-sm text-primary tabular-nums shrink-0">
               {capturedCount}/3 PNG
