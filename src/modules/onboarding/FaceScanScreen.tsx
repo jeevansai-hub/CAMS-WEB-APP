@@ -990,7 +990,7 @@ export const FaceScanScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Live 3-Segment Head Angle Indicator (-30° Left | 0° Front | +30° Right) */}
+          {/* Live 3-Segment Head Angle Indicator (-45° Left | 0° Front | +45° Right) */}
           <div className="w-full flex items-center justify-between text-[11px] font-mono text-on-surface-variant px-xs">
             <span>
               Yaw:{' '}
@@ -1011,6 +1011,53 @@ export const FaceScanScreen: React.FC = () => {
               </strong>
             </span>
           </div>
+
+          {/* Real-Time Yaw Alignment Gauge (-60° .. -45° .. 0° .. +45° .. +60°) */}
+          {(() => {
+            const clampedYaw = Math.max(-60, Math.min(60, poseState.yawDeg ?? 0));
+            const dotLeftPct = ((clampedYaw + 60) / 120) * 100;
+            const zoneLeftPct =
+              targetAngle === 'left'
+                ? (( -58 + 60) / 120) * 100
+                : targetAngle === 'right'
+                ? ((28 + 60) / 120) * 100
+                : ((-8 + 60) / 120) * 100;
+            const zoneWidthPct =
+              targetAngle === 'front' ? (16 / 120) * 100 : (30 / 120) * 100;
+            return (
+              <div
+                aria-label="Live yaw angle meter"
+                className="w-full flex flex-col gap-0.5 px-xs"
+              >
+                <div className="relative h-2.5 w-full rounded-full bg-surface-variant border border-outline overflow-hidden">
+                  <div
+                    style={{ left: `${zoneLeftPct}%`, width: `${zoneWidthPct}%` }}
+                    className={`absolute top-0 bottom-0 transition-all duration-200 ${
+                      poseState.isProperFace && poseState.isAligned
+                        ? 'bg-success/45'
+                        : 'bg-primary-blue/30'
+                    }`}
+                  />
+                  <div
+                    style={{ left: `${dotLeftPct}%` }}
+                    className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full border border-surface shadow-sm transition-all duration-100 ${
+                      isHardBlocked
+                        ? 'bg-error'
+                        : poseState.isProperFace && poseState.isAligned
+                        ? 'bg-success'
+                        : 'bg-primary'
+                    }`}
+                  />
+                </div>
+                <div className="flex justify-between text-[9px] font-mono text-on-surface-variant">
+                  <span>-45° L</span>
+                  <span>0° Center</span>
+                  <span>+45° R</span>
+                </div>
+              </div>
+            );
+          })()}
+
           <div
             aria-label="Detected head angle indicator"
             className="w-full grid grid-cols-3 gap-xs bg-surface-variant border border-outline rounded-md p-xs"
@@ -1018,7 +1065,7 @@ export const FaceScanScreen: React.FC = () => {
             {ANGLES.map((seg) => {
               const isDetected = poseState.detectedAngle === seg.angle;
               const isTarget = targetAngle === seg.angle && !allCaptured;
-              const degTag = seg.angle === 'left' ? '-30°' : seg.angle === 'right' ? '+30°' : '0°';
+              const degTag = seg.angle === 'left' ? '-45°' : seg.angle === 'right' ? '+45°' : '0°';
               return (
                 <div
                   key={seg.angle}

@@ -291,8 +291,8 @@ function buildPoseDecision(params: {
     popupAlert: null,
     guidanceText:
       targetAngle === 'left'
-        ? 'Turn head slightly left (15°–25°)'
-        : 'Turn head slightly right (15°–25°)',
+        ? 'Turn head left toward -45°'
+        : 'Turn head right toward +45°',
     directionIcon: targetAngle === 'left' ? 'arrow_back' : 'arrow_forward',
   };
 }
@@ -400,10 +400,19 @@ export async function detectFacePoseFromCanvas(
       }
     }
 
-    // Exact ±30° Left/Right & 0° Front angle thresholds from 3D transformation matrix
-    const detectedAngle: FaceAngle =
-      mp.yawDeg <= -11 ? 'left' : mp.yawDeg >= 11 ? 'right' : 'front';
-    const yawOffset = Math.max(-1, Math.min(1, mp.yawDeg / 35));
+    // True 3-angle CCTV-optimal pose gates from 3D transformation matrix:
+    // Front: |yaw| <= 8° | Left: -58° <= yaw <= -28° | Right: +28° <= yaw <= +58°
+    const degRounded = Math.round(mp.yawDeg);
+    const absYaw = Math.abs(mp.yawDeg);
+    const detectedAngle: FaceAngle | 'none' =
+      mp.yawDeg <= -28 && mp.yawDeg >= -58
+        ? 'left'
+        : mp.yawDeg >= 28 && mp.yawDeg <= 58
+        ? 'right'
+        : absYaw <= 8
+        ? 'front'
+        : 'none';
+    const yawOffset = Math.max(-1, Math.min(1, mp.yawDeg / 55));
 
     const liveSignature =
       mp.landmarkSignature ??
@@ -431,18 +440,66 @@ export async function detectFacePoseFromCanvas(
       identitySimilarity,
     });
 
-    const degRounded = Math.round(mp.yawDeg);
+    const fmtDeg = (d: number) => `${d > 0 ? `+${d}` : d}°`;
     let guidedText = decision.guidanceText;
-    if (decision.violation === 'NONE') {
-      const targetStr = targetAngle === 'front' ? '0°' : targetAngle === 'left' ? '-30°' : '+30°';
-      guidedText = `Hold steady · ${degRounded > 0 ? `+${degRounded}` : degRounded}° (Target ${targetStr}) ✓`;
-    } else if (decision.violation === 'WRONG_ANGLE') {
-      guidedText =
-        targetAngle === 'front'
-          ? `Return to 0° center (now ${degRounded > 0 ? `+${degRounded}` : degRounded}°)`
-          : targetAngle === 'left'
-          ? `Turn left toward -30° (now ${degRounded > 0 ? `+${degRounded}` : degRounded}°)`
-          : `Turn right toward +30° (now ${degRounded > 0 ? `+${degRounded}` : degRounded}°)`;
+    let overridePopup = decision.popupAlert;
+    let isProperFace = decision.isProperFace;
+    let isAligned = decision.isAligned;
+    let canCapture = decision.canCapture;
+    let violation = decision.violation;
+    let directionIcon = decision.directionIcon;
+
+    if (mp.faceCount === 1 && violation !== 'IDENTITY_MISMATCH' && violation !== 'POOR_LIGHTING' && violation !== 'OVEREXPOSED' && violation !== 'BLUR_DETECTED') {
+      if (absYaw > 58) {
+        isProperFace = false;
+        isAligned = false;
+        canCapture = false;
+        violation = 'WRONG_ANGLE';
+        guidedText = `Too far sideways (${fmtDeg(degRounded)}) · Turn slightly back toward camera`;
+        overridePopup = `Over-rotated (${fmtDeg(degRounded)}) — keep head within ±55° for clean landmarks`;
+        directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
+      } else if (Math.abs(mp.pitchDeg) > 22) {
+        isProperFace = false;
+        isAligned = false;
+        canCapture = false;
+        violation = 'WRONG_ANGLE';
+        guidedText = mp.pitchDeg > 0 ? 'Lift chin slightly level' : 'Lower chin slightly level';
+        overridePopup = null;
+        directionIcon = 'warning';
+      } else if (Math.abs(mp.rollDeg) > 20) {
+        isProperFace = false;
+        isAligned = false;
+        canCapture = false;
+        violation = 'WRONG_ANGLE';
+        guidedText = 'Keep your head upright (avoid tilting ear to shoulder)';
+        overridePopup = null;
+        directionIcon = 'warning';
+      } else if (detectedAngle === targetAngle && isCentered) {
+        const targetStr = targetAngle === 'front' ? '0°' : targetAngle === 'left' ? '-45°' : '+45°';
+        guidedText = `Hold steady · ${fmtDeg(degRounded)} (Target ${targetStr}) ✓`;
+        isProperFace = true;
+        isAligned = true;
+        canCapture = true;
+        violation = 'NONE';
+        overridePopup = null;
+        directionIcon = 'check_circle';
+      } else if (isCentered) {
+        isProperFace = false;
+        isAligned = false;
+        canCapture = false;
+        violation = 'WRONG_ANGLE';
+        overridePopup = null;
+        if (targetAngle === 'front') {
+          guidedText = `Return to 0° center (now ${fmtDeg(degRounded)})`;
+          directionIcon = mp.yawDeg < 0 ? 'arrow_forward' : 'arrow_back';
+        } else if (targetAngle === 'left') {
+          guidedText = `Turn further left toward -45° (now ${fmtDeg(degRounded)})`;
+          directionIcon = 'arrow_back';
+        } else {
+          guidedText = `Turn further right toward +45° (now ${fmtDeg(degRounded)})`;
+          directionIcon = 'arrow_forward';
+        }
+      }
     }
 
     return {
@@ -459,8 +516,13 @@ export async function detectFacePoseFromCanvas(
       identitySimilarity,
       liveSignature,
       faceBox: box,
-      ...decision,
+      isAligned,
+      isProperFace,
+      canCapture,
+      violation,
+      popupAlert: overridePopup,
       guidanceText: guidedText,
+      directionIcon,
     };
   }
 
