@@ -1,8 +1,14 @@
 import React, { useMemo, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { Line, LineChart, ResponsiveContainer } from 'recharts';
+import { Activity, AlertCircle, CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
 import { TopAppBar } from '@/design-system/TopAppBar';
 import { BottomNav } from '@/design-system/BottomNav';
-import { Badge } from '@/design-system/Badge';
 import { Icon } from '@/design-system/Icon';
+import { SpotlightCard } from '@/components/ui/SpotlightCard';
+import { NumberTicker } from '@/components/ui/NumberTicker';
+import { FreshnessPill, type FreshnessStatus } from '@/components/ui/FreshnessPill';
+import { HodAnalyticsPanel, type SectionMetricRow } from './HodAnalyticsPanel';
 import { useAppState } from '@/state/AppStateContext';
 import { useRouter } from '@/app/router';
 
@@ -11,13 +17,29 @@ interface FacultyHomeScreenProps {
   onOpenProfile: () => void;
 }
 
-type RecordFilterTab = 'all' | 'needs_review' | 'approved' | 'revisions';
-type DeptAnalyticsFilter = 'ALL' | 'AI&DS' | 'CSE';
+const SPARK_ATTENDANCE = [
+  { v: 84 },
+  { v: 86 },
+  { v: 85 },
+  { v: 88 },
+  { v: 89 },
+  { v: 91 },
+];
+
+const SPARK_SESSIONS = [
+  { v: 3 },
+  { v: 5 },
+  { v: 4 },
+  { v: 6 },
+  { v: 5 },
+  { v: 6 },
+];
 
 export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
   onOpenNotifications,
   onOpenProfile,
 }) => {
+  const prefersReduced = useReducedMotion();
   const {
     faculty,
     permissions,
@@ -30,8 +52,10 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
   } = useAppState();
   const { navigate, switchTab, activeTab } = useRouter();
 
-  const [recordTab, setRecordTab] = useState<RecordFilterTab>('all');
-  const [deptFilter, setDeptFilter] = useState<DeptAnalyticsFilter>('ALL');
+  const [deptFilter, setDeptFilter] = useState<'ALL' | 'AI&DS' | 'CSE'>('ALL');
+  const [freshness, setFreshness] = useState<FreshnessStatus>('live');
+  const [paused, setPaused] = useState(false);
+  const [lastUpdatedLabel, setLastUpdatedLabel] = useState('Just now');
 
   const todaySessions = useMemo(() => sessions.filter((s) => !s.isHistory), [sessions]);
   const completedCount = useMemo(
@@ -72,50 +96,50 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
     [sessions]
   );
 
-  const sectionMetrics = useMemo(() => {
+  const sectionMetrics = useMemo<SectionMetricRow[]>(() => {
     const aidsA = ecapDirectory.filter((s) => s.section === 'AI&DS-A');
     const aidsB = ecapDirectory.filter((s) => s.section === 'AI&DS-B');
     const aidsC = ecapDirectory.filter((s) => s.section === 'AI&DS-C');
 
-    const rows = [
+    const rows: SectionMetricRow[] = [
       {
         section: 'AI&DS-A',
-        dept: 'AI&DS' as const,
+        dept: 'AI&DS',
         enrolled: aidsA.length || 69,
         onboarded: aidsA.filter((s) => s.faceOnboarded).length,
         attendancePct: 92,
       },
       {
         section: 'AI&DS-B',
-        dept: 'AI&DS' as const,
+        dept: 'AI&DS',
         enrolled: aidsB.length || 70,
         onboarded: aidsB.filter((s) => s.faceOnboarded).length,
         attendancePct: 89,
       },
       {
         section: 'AI&DS-C',
-        dept: 'AI&DS' as const,
+        dept: 'AI&DS',
         enrolled: aidsC.length || 71,
         onboarded: aidsC.filter((s) => s.faceOnboarded).length,
         attendancePct: 87,
       },
       {
         section: 'CSE-A',
-        dept: 'CSE' as const,
+        dept: 'CSE',
         enrolled: 64,
         onboarded: 62,
         attendancePct: 94,
       },
       {
         section: 'CSE-B',
-        dept: 'CSE' as const,
+        dept: 'CSE',
         enrolled: 62,
         onboarded: 58,
         attendancePct: 86,
       },
       {
         section: 'CSE-C',
-        dept: 'CSE' as const,
+        dept: 'CSE',
         enrolled: 60,
         onboarded: 54,
         attendancePct: 84,
@@ -125,22 +149,9 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
     return deptFilter === 'ALL' ? rows : rows.filter((r) => r.dept === deptFilter);
   }, [ecapDirectory, deptFilter]);
 
-  const filteredRecords = useMemo(() => {
-    if (recordTab === 'needs_review') {
-      return sessions.filter((s) => s.status === 'needs_review');
-    }
-    if (recordTab === 'approved') {
-      return sessions.filter((s) => s.status === 'approved');
-    }
-    if (recordTab === 'revisions') {
-      return sessions.filter((s) => s.manualChangesCount > 0 || s.uncertainCount > 0);
-    }
-    return sessions;
-  }, [sessions, recordTab]);
-
   const commandTitle =
     faculty.role === 'HOD'
-      ? 'HOD Department Command Center'
+      ? 'HOD Department Operations'
       : faculty.role === 'DEAN' || faculty.role === 'PRINCIPAL'
       ? 'Institutional Executive Overview'
       : faculty.role === 'AUDITOR'
@@ -148,6 +159,14 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
       : faculty.role === 'ATTENDANCE_OPERATOR'
       ? 'Biometric Onboarding & Capture Hub'
       : 'Faculty Operations Dashboard';
+
+  const handleRefresh = () => {
+    setFreshness('live');
+    setPaused(false);
+    setLastUpdatedLabel(
+      new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    );
+  };
 
   return (
     <div className="flex-1 min-h-[100dvh] w-full bg-surface-variant flex flex-col">
@@ -160,15 +179,21 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
         initials={faculty.initials}
       />
 
-      <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-6 flex flex-col gap-6">
-        {/* Executive Header & Live Sync Strip */}
+      <motion.main
+        initial={prefersReduced ? false : { opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
+        className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-6 flex flex-col gap-6"
+      >
+        {/* Executive Header & Freshness Strip */}
         <section
           aria-label="Workspace overview header"
-          className="bg-surface border border-outline rounded-xl p-5 shadow-[0_2px_12px_rgba(18,48,71,0.05)] flex flex-col md:flex-row md:items-center md:justify-between gap-4"
+          className="bg-surface border border-outline rounded-xl p-5 shadow-[0_2px_12px_rgba(18,48,71,0.05)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
         >
           <div className="flex flex-col gap-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-primary font-mono text-[11px] font-semibold">
+              <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-primary font-mono text-[11px] font-semibold inline-flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5" />
                 {faculty.role}
               </span>
               <span className="font-caption text-caption text-on-surface-variant">
@@ -184,22 +209,13 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Badge variant="success" icon="cloud_done">
-              Supabase · R2 · ECAP Live
-            </Badge>
-            {needsReviewSessions.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  selectSession(needsReviewSessions[0].id);
-                  navigate('attendance-review');
-                }}
-                className="min-h-[42px] px-4 rounded-lg bg-warning-container border border-warning/40 text-warning font-label text-label-sm inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
-              >
-                <Icon name="rate_review" className="text-[18px]" />
-                <span>Review Queue ({needsReviewSessions.length})</span>
-              </button>
-            )}
+            <FreshnessPill
+              status={paused ? 'delayed' : freshness}
+              lastUpdatedLabel={lastUpdatedLabel}
+              paused={paused}
+              onTogglePause={() => setPaused((p) => !p)}
+              onRefresh={handleRefresh}
+            />
             {permissions.canStartSession && nextSession && (
               <button
                 type="button"
@@ -216,80 +232,93 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
           </div>
         </section>
 
-        {/* 4 MNC-Grade KPI Insight Cards */}
+        {/* 4 MNC-Grade KPI Insight Cards (SpotlightCard + NumberTicker + Recharts Sparklines) */}
         <section
           aria-label="Key performance metrics"
           className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
         >
           {/* KPI 1: Attendance Rate */}
-          <button
-            type="button"
-            onClick={() => navigate('reports')}
-            className="text-left bg-surface border border-outline rounded-xl p-5 shadow-[0_2px_10px_rgba(18,48,71,0.04)] hover:border-primary-blue/60 transition-all flex flex-col justify-between gap-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-label text-label-sm text-on-surface-variant">
-                Attendance Rate
-              </span>
-              <span className="w-9 h-9 rounded-lg bg-primary-container text-primary inline-flex items-center justify-center shrink-0">
-                <Icon name="insights" className="text-[20px]" />
-              </span>
-            </div>
-            <div className="flex items-end justify-between gap-2">
-              <div className="flex flex-col">
-                <span className="font-stats text-stats text-on-surface tabular-nums">
-                  {overallAttendancePct}%
+          <SpotlightCard onClick={() => navigate('reports')} className="p-5">
+            <div className="flex flex-col justify-between gap-3 h-full">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  Attendance Rate
                 </span>
-                <span className="font-caption text-[11px] text-success font-semibold inline-flex items-center gap-0.5">
-                  <Icon name="trending_up" className="text-[14px]" />
-                  +2.1% vs last week
+                <span className="w-9 h-9 rounded-lg bg-primary-container text-primary inline-flex items-center justify-center shrink-0">
+                  <Activity className="w-5 h-5" />
                 </span>
               </div>
-              <svg viewBox="0 0 64 24" className="w-16 h-6 shrink-0" aria-hidden="true">
-                <polyline
-                  fill="none"
-                  stroke="#005FCC"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points="2,18 14,14 26,16 38,9 50,11 62,4"
-                />
-              </svg>
+              <div className="flex items-end justify-between gap-2">
+                <div className="flex flex-col">
+                  <NumberTicker
+                    value={overallAttendancePct}
+                    decimals={1}
+                    suffix="%"
+                    className="font-stats text-stats text-on-surface"
+                  />
+                  <span className="font-caption text-[11px] text-success font-semibold">
+                    +2.1% vs last week
+                  </span>
+                </div>
+                <div className="w-20 h-8 shrink-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={SPARK_ATTENDANCE}>
+                      <Line
+                        type="monotone"
+                        dataKey="v"
+                        stroke="#005FCC"
+                        strokeWidth={2.2}
+                        dot={false}
+                        isAnimationActive={!prefersReduced}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
             </div>
-          </button>
+          </SpotlightCard>
 
-          {/* KPI 2: Today's Sessions */}
-          <button
-            type="button"
-            onClick={() => navigate('attendance-list')}
-            className="text-left bg-surface border border-outline rounded-xl p-5 shadow-[0_2px_10px_rgba(18,48,71,0.04)] hover:border-primary-blue/60 transition-all flex flex-col justify-between gap-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-label text-label-sm text-on-surface-variant">
-                Active &amp; Today&apos;s Sessions
-              </span>
-              <span className="w-9 h-9 rounded-lg bg-success-container text-success inline-flex items-center justify-center shrink-0">
-                <Icon name="event_available" className="text-[20px]" />
-              </span>
-            </div>
-            <div className="flex items-end justify-between gap-2">
-              <div className="flex flex-col">
-                <span className="font-stats text-stats text-on-surface tabular-nums">
-                  {todaySessions.length}
+          {/* KPI 2: Today's Active Sessions */}
+          <SpotlightCard onClick={() => navigate('attendance-list')} className="p-5">
+            <div className="flex flex-col justify-between gap-3 h-full">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  Active &amp; Today&apos;s Sessions
                 </span>
-                <span className="font-caption text-[11px] text-on-surface-variant">
-                  {completedCount} approved · {todaySessions.length - completedCount} active
+                <span className="w-9 h-9 rounded-lg bg-success-container text-success inline-flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
                 </span>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-success-container text-success font-mono text-[10px] font-semibold">
-                LIVE
-              </span>
+              <div className="flex items-end justify-between gap-2">
+                <div className="flex flex-col">
+                  <NumberTicker
+                    value={todaySessions.length}
+                    className="font-stats text-stats text-on-surface"
+                  />
+                  <span className="font-caption text-[11px] text-on-surface-variant">
+                    {completedCount} approved · {todaySessions.length - completedCount} active
+                  </span>
+                </div>
+                <div className="w-20 h-8 shrink-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={SPARK_SESSIONS}>
+                      <Line
+                        type="monotone"
+                        dataKey="v"
+                        stroke="#168759"
+                        strokeWidth={2.2}
+                        dot={false}
+                        isAnimationActive={!prefersReduced}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
             </div>
-          </button>
+          </SpotlightCard>
 
-          {/* KPI 3: Pending Approvals & Revisions */}
-          <button
-            type="button"
+          {/* KPI 3: Pending Corrections & Approvals */}
+          <SpotlightCard
             onClick={() => {
               if (needsReviewSessions[0]) {
                 selectSession(needsReviewSessions[0].id);
@@ -298,426 +327,85 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
                 navigate('attendance-approval');
               }
             }}
-            className="text-left bg-surface border border-outline rounded-xl p-5 shadow-[0_2px_10px_rgba(18,48,71,0.04)] hover:border-warning/60 transition-all flex flex-col justify-between gap-3"
+            className="p-5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-label text-label-sm text-on-surface-variant">
-                Pending Approvals &amp; Revisions
-              </span>
-              <span className="w-9 h-9 rounded-lg bg-warning-container text-warning inline-flex items-center justify-center shrink-0">
-                <Icon name="pending_actions" className="text-[20px]" />
-              </span>
-            </div>
-            <div className="flex items-end justify-between gap-2">
-              <div className="flex flex-col">
-                <span className="font-stats text-stats text-on-surface tabular-nums">
-                  {needsReviewSessions.length}
+            <div className="flex flex-col justify-between gap-3 h-full">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  Pending Approvals &amp; Revisions
                 </span>
-                <span className="font-caption text-[11px] text-warning font-medium">
-                  {totalOverridesCount} manual overrides logged
+                <span className="w-9 h-9 rounded-lg bg-warning-container text-warning inline-flex items-center justify-center shrink-0">
+                  <Clock className="w-5 h-5" />
                 </span>
               </div>
-              <span className="font-label text-[11px] text-primary font-semibold inline-flex items-center">
-                Queue <Icon name="chevron_right" className="text-[16px]" />
-              </span>
+              <div className="flex items-end justify-between gap-2">
+                <div className="flex flex-col">
+                  <NumberTicker
+                    value={needsReviewSessions.length}
+                    className="font-stats text-stats text-on-surface"
+                  />
+                  <span className="font-caption text-[11px] text-warning font-medium">
+                    {totalOverridesCount} manual overrides logged
+                  </span>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-warning-container text-warning font-mono text-[10px] font-semibold">
+                  {permissions.canApproveAttendance ? 'HOD QUEUE' : 'SUBMITTED'}
+                </span>
+              </div>
             </div>
-          </button>
+          </SpotlightCard>
 
           {/* KPI 4: Biometric Face Onboarding */}
-          <button
-            type="button"
-            onClick={() => navigate('students-directory')}
-            className="text-left bg-surface border border-outline rounded-xl p-5 shadow-[0_2px_10px_rgba(18,48,71,0.04)] hover:border-primary-blue/60 transition-all flex flex-col justify-between gap-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-label text-label-sm text-on-surface-variant">
-                Face Onboarding Coverage
-              </span>
-              <span className="w-9 h-9 rounded-lg bg-primary-container text-primary-blue inline-flex items-center justify-center shrink-0">
-                <Icon name="face" className="text-[20px]" />
-              </span>
-            </div>
-            <div className="flex flex-col gap-2">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="font-stats text-stats text-on-surface tabular-nums">
-                  {onboardedCount}
-                  <span className="text-[16px] font-normal text-on-surface-variant">
-                    /{ecapDirectory.length}
-                  </span>
-                </span>
-                <span className="font-mono text-[11px] font-semibold text-primary">
-                  {onboardingPct}%
-                </span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-surface-variant overflow-hidden border border-outline/60">
-                <div
-                  className="h-full bg-primary transition-all duration-300"
-                  style={{ width: `${Math.max(4, onboardingPct)}%` }}
-                />
-              </div>
-            </div>
-          </button>
-        </section>
-
-        {/* Real-Time Analytics & Live Operations Split */}
-        <section
-          aria-label="Real-time analytics and system insights"
-          className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch"
-        >
-          {/* Section-Wise Attendance & Onboarding Analytics (7 cols) */}
-          <article className="lg:col-span-7 bg-surface border border-outline rounded-xl p-5 shadow-[0_2px_10px_rgba(18,48,71,0.04)] flex flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-col">
-                <h2 className="font-title text-title-lg text-on-surface">
-                  Section-Wise Attendance &amp; Biometric Readiness
-                </h2>
-                <span className="font-caption text-caption text-on-surface-variant">
-                  Live attendance rate vs. 3-angle PNG enrollment coverage
-                </span>
-              </div>
-
-              <div className="inline-flex rounded-lg bg-surface-variant border border-outline p-0.5">
-                {(['ALL', 'AI&DS', 'CSE'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setDeptFilter(tab)}
-                    className={`px-3 py-1 rounded-md font-label text-[11px] transition-colors ${
-                      deptFilter === tab
-                        ? 'bg-primary text-on-primary shadow-sm'
-                        : 'text-on-surface-variant hover:text-on-surface'
-                    }`}
-                  >
-                    {tab === 'ALL' ? 'All Depts' : tab}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-3 pt-1">
-              {sectionMetrics.map((row) => {
-                const bioPct = Math.round((row.onboarded / Math.max(1, row.enrolled)) * 100);
-                return (
-                  <div
-                    key={row.section}
-                    className="rounded-lg border border-outline/80 bg-surface-variant/60 p-3 flex flex-col gap-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono text-[12px] font-bold text-on-surface">
-                          {row.section}
-                        </span>
-                        <span className="font-caption text-[11px] text-on-surface-variant">
-                          {row.enrolled} students
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0 font-mono text-[11px] tabular-nums">
-                        <span className="text-primary font-semibold">
-                          Att: {row.attendancePct}%
-                        </span>
-                        <span className="text-success font-semibold">
-                          Face: {row.onboarded}/{row.enrolled} ({bioPct}%)
-                        </span>
-                      </div>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-surface border border-outline/60 overflow-hidden flex">
-                      <div
-                        className="h-full bg-primary transition-all duration-300"
-                        style={{ width: `${row.attendancePct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </article>
-
-          {/* Live Biometric Engine, Exceptions & Quick Actions (5 cols) */}
-          <article className="lg:col-span-5 bg-surface border border-outline rounded-xl p-5 shadow-[0_2px_10px_rgba(18,48,71,0.04)] flex flex-col justify-between gap-4">
-            <div className="flex flex-col gap-3">
+          <SpotlightCard onClick={() => navigate('students-directory')} className="p-5">
+            <div className="flex flex-col justify-between gap-3 h-full">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-title text-title-lg text-on-surface">
-                  Live System &amp; Exception Insights
-                </h2>
-                <Badge variant="status" icon="verified_user">
-                  Healthy
-                </Badge>
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  Face Onboarding Coverage
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-primary-container text-primary inline-flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-5 h-5" />
+                </span>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
-                <div className="rounded-lg border border-outline bg-surface-variant/70 p-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-8 h-8 rounded-lg bg-success-container text-success inline-flex items-center justify-center shrink-0">
-                      <Icon name="psychology" className="text-[18px]" />
+              <div className="flex flex-col gap-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-stats text-stats text-on-surface tabular-nums">
+                    <NumberTicker value={onboardedCount} />
+                    <span className="text-[16px] font-normal text-on-surface-variant">
+                      /{ecapDirectory.length}
                     </span>
-                    <div className="flex flex-col min-w-0">
-                      <span className="font-label text-[12px] font-semibold text-on-surface truncate">
-                        MediaPipe + Profile Fusion
-                      </span>
-                      <span className="font-caption text-[11px] text-on-surface-variant truncate">
-                        3-angle capture · 1-face guard active
-                      </span>
-                    </div>
-                  </div>
-                  <span className="font-mono text-[10px] font-semibold text-success shrink-0">
-                    99.2%
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-primary">
+                    {onboardingPct}%
                   </span>
                 </div>
-
-                <div className="rounded-lg border border-outline bg-surface-variant/70 p-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-8 h-8 rounded-lg bg-primary-container text-primary inline-flex items-center justify-center shrink-0">
-                      <Icon name="cloud_upload" className="text-[18px]" />
-                    </span>
-                    <div className="flex flex-col min-w-0">
-                      <span className="font-label text-[12px] font-semibold text-on-surface truncate">
-                        Cloudflare R2 + Supabase DB
-                      </span>
-                      <span className="font-caption text-[11px] text-on-surface-variant truncate">
-                        Lossless PNGs · Better Auth RBAC
-                      </span>
-                    </div>
-                  </div>
-                  <span className="font-mono text-[10px] font-semibold text-primary shrink-0">
-                    SYNCED
-                  </span>
-                </div>
-
-                <div className="rounded-lg border border-warning/40 bg-warning-container/40 p-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-8 h-8 rounded-lg bg-warning-container text-warning inline-flex items-center justify-center shrink-0">
-                      <Icon name="warning" className="text-[18px]" />
-                    </span>
-                    <div className="flex flex-col min-w-0">
-                      <span className="font-label text-[12px] font-semibold text-on-surface truncate">
-                        Low-Confidence &amp; Exceptions
-                      </span>
-                      <span className="font-caption text-[11px] text-on-surface-variant truncate">
-                        {needsReviewSessions.length} session(s) awaiting HOD sign-off
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate('attendance-list')}
-                    className="px-2.5 py-1 rounded-md bg-surface border border-outline font-label text-[11px] text-primary hover:bg-primary-container shrink-0"
-                  >
-                    Inspect
-                  </button>
+                <div className="w-full h-1.5 rounded-full bg-surface-variant overflow-hidden border border-outline/60">
+                  <div
+                    className="h-full bg-primary transition-all duration-300"
+                    style={{ width: `${Math.max(4, onboardingPct)}%` }}
+                  />
                 </div>
               </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-outline">
-              <button
-                type="button"
-                onClick={() => navigate('onboarding-entry')}
-                className="min-h-[42px] px-3 rounded-lg bg-primary-container border border-outline text-primary font-label text-[12px] inline-flex items-center justify-center gap-1.5 hover:bg-soft-cyan transition-colors"
-              >
-                <Icon name="person_add" className="text-[17px]" />
-                <span>Onboard Student</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('reports')}
-                className="min-h-[42px] px-3 rounded-lg bg-surface-variant border border-outline text-on-surface font-label text-[12px] inline-flex items-center justify-center gap-1.5 hover:bg-primary-container transition-colors"
-              >
-                <Icon name="download" className="text-[17px]" />
-                <span>Export Reports</span>
-              </button>
-            </div>
-          </article>
+          </SpotlightCard>
         </section>
 
-        {/* Revisions, Approvals & Session Records */}
-        <section
-          aria-label="Session records and revisions"
-          className="bg-surface border border-outline rounded-xl p-5 shadow-[0_2px_10px_rgba(18,48,71,0.04)] flex flex-col gap-4"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex flex-col">
-              <h2 className="font-title text-title-lg text-on-surface">
-                Sessions, Approvals &amp; Revisions
-              </h2>
-              <span className="font-caption text-caption text-on-surface-variant">
-                Review uncertain detections, manual overrides, and ECAP sync status
-              </span>
-            </div>
+        {/* Real-Time Recharts Analytics, Insights Drawer & TanStack Table */}
+        <HodAnalyticsPanel
+          sessions={sessions}
+          sectionMetrics={sectionMetrics}
+          deptFilter={deptFilter}
+          onDeptFilterChange={setDeptFilter}
+          canApprove={permissions.canApproveAttendance}
+          freshness={paused ? 'delayed' : freshness}
+          onReviewSession={(sess) => {
+            selectSession(sess.id);
+            navigate(sess.status === 'not_started' ? 'start-session' : 'attendance-review');
+          }}
+          onApproveSession={(id) => approveSession(id)}
+          onOpenCorrectionQueue={() => navigate('attendance-list')}
+        />
 
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {(
-                [
-                  { id: 'all', label: `All (${sessions.length})` },
-                  { id: 'needs_review', label: `Needs Review (${needsReviewSessions.length})` },
-                  {
-                    id: 'approved',
-                    label: `Approved (${sessions.filter((s) => s.status === 'approved').length})`,
-                  },
-                  { id: 'revisions', label: 'Revisions' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setRecordTab(tab.id)}
-                  className={`min-h-[34px] px-3 py-1 rounded-full font-label text-[12px] whitespace-nowrap transition-colors ${
-                    recordTab === tab.id
-                      ? 'bg-primary text-on-primary'
-                      : 'bg-surface-variant border border-outline text-on-surface-variant hover:bg-primary-container'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Desktop / Tablet Structured Table */}
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-outline text-on-surface-variant font-label text-[11px] uppercase tracking-wide">
-                  <th className="py-2.5 pr-4">Course &amp; Section</th>
-                  <th className="py-2.5 px-3">Schedule</th>
-                  <th className="py-2.5 px-3">Present / Total</th>
-                  <th className="py-2.5 px-3">Revisions</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 pl-3 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline/70">
-                {filteredRecords.map((sess) => (
-                  <tr key={sess.id} className="hover:bg-surface-variant/60 transition-colors">
-                    <td className="py-3 pr-4">
-                      <div className="flex flex-col">
-                        <span className="font-label text-[13px] font-semibold text-on-surface">
-                          {sess.courseName}
-                        </span>
-                        <span className="font-mono text-[11px] text-on-surface-variant">
-                          {sess.courseCode} · {sess.section} · {sess.room}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 font-caption text-[12px] text-on-surface-variant whitespace-nowrap">
-                      {sess.dateLabel} · {sess.timeSlot}
-                    </td>
-                    <td className="py-3 px-3 font-mono text-[12px] font-semibold text-on-surface tabular-nums">
-                      {sess.presentCount}/{sess.enrolledCount}
-                      {sess.uncertainCount > 0 && (
-                        <span className="ml-1.5 text-warning text-[11px]">
-                          ({sess.uncertainCount} uncertain)
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 font-mono text-[12px] text-on-surface-variant tabular-nums">
-                      {sess.manualChangesCount} edits
-                    </td>
-                    <td className="py-3 px-3">
-                      <Badge
-                        variant={
-                          sess.status === 'approved'
-                            ? 'success'
-                            : sess.status === 'needs_review'
-                            ? 'warning'
-                            : 'status'
-                        }
-                      >
-                        {sess.status === 'approved'
-                          ? 'Approved'
-                          : sess.status === 'needs_review'
-                          ? 'Needs Review'
-                          : 'Pending'}
-                      </Badge>
-                    </td>
-                    <td className="py-3 pl-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            selectSession(sess.id);
-                            navigate(
-                              sess.status === 'not_started'
-                                ? 'start-session'
-                                : 'attendance-review'
-                            );
-                          }}
-                          className="min-h-[34px] px-3 rounded-md border border-outline bg-surface-variant font-label text-[11px] text-on-surface hover:bg-primary-container transition-colors"
-                        >
-                          {sess.status === 'approved' ? 'View' : 'Review'}
-                        </button>
-                        {sess.status === 'needs_review' && permissions.canApproveAttendance && (
-                          <button
-                            type="button"
-                            onClick={() => approveSession(sess.id)}
-                            className="min-h-[34px] px-3 rounded-md bg-success text-on-primary font-label text-[11px] hover:opacity-95 transition-opacity"
-                          >
-                            Approve
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Card List (< md) */}
-          <div className="md:hidden flex flex-col gap-3">
-            {filteredRecords.map((sess) => (
-              <div
-                key={sess.id}
-                className="rounded-lg border border-outline bg-surface-variant/60 p-3.5 flex flex-col gap-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex flex-col min-w-0">
-                    <span className="font-label text-[13px] font-semibold text-on-surface truncate">
-                      {sess.courseName}
-                    </span>
-                    <span className="font-mono text-[11px] text-on-surface-variant">
-                      {sess.section} · {sess.timeSlot}
-                    </span>
-                  </div>
-                  <Badge
-                    variant={
-                      sess.status === 'approved'
-                        ? 'success'
-                        : sess.status === 'needs_review'
-                        ? 'warning'
-                        : 'status'
-                    }
-                  >
-                    {sess.status === 'approved'
-                      ? 'Approved'
-                      : sess.status === 'needs_review'
-                      ? 'Review'
-                      : 'Pending'}
-                  </Badge>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-outline/60">
-                  <span className="font-mono text-[11px] text-on-surface tabular-nums">
-                    {sess.presentCount}/{sess.enrolledCount} Present · {sess.manualChangesCount} edits
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selectSession(sess.id);
-                      navigate(
-                        sess.status === 'not_started' ? 'start-session' : 'attendance-review'
-                      );
-                    }}
-                    className="min-h-[34px] px-3 rounded-md bg-primary-container text-primary font-label text-[11px] font-semibold"
-                  >
-                    {sess.status === 'approved' ? 'View' : 'Review'}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Recent Audit Trail & Revisions Log */}
+        {/* Immutable Audit & Revision Activity Feed (Static — never animated per safety rules) */}
         <section
           aria-label="Recent audit trail"
           className="bg-surface border border-outline rounded-xl p-5 shadow-[0_2px_10px_rgba(18,48,71,0.04)] flex flex-col gap-3"
@@ -753,14 +441,14 @@ export const FacultyHomeScreen: React.FC<FacultyHomeScreenProps> = ({
                     {log.summary}
                   </p>
                 </div>
-                <span className="font-mono text-[10px] text-on-surface-variant shrink-0">
+                <span className="font-mono text-[10px] text-on-surface-variant shrink-0 tabular-nums">
                   {log.timeLabel}
                 </span>
               </div>
             ))}
           </div>
         </section>
-      </main>
+      </motion.main>
 
       <BottomNav activeTab={activeTab} onSelectTab={switchTab} />
     </div>
