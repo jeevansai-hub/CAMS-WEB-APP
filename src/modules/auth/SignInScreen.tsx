@@ -3,14 +3,13 @@ import { Icon } from '@/design-system/Icon';
 import { useAppState } from '@/state/AppStateContext';
 import { useRouter } from '@/app/router';
 import { requestPasswordReset } from '@/services/authService';
-import { INSTITUTIONAL_DIRECTORY } from '@/services/rbac';
 
 export const SignInScreen: React.FC = () => {
   const { signIn } = useAppState();
   const { navigate } = useRouter();
 
-  const [employeeId, setEmployeeId] = useState('Scanner');
-  const [password, setPassword] = useState('Scanner@123');
+  const [employeeId, setEmployeeId] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [idError, setIdError] = useState(false);
   const [pwError, setPwError] = useState(false);
@@ -313,37 +312,16 @@ export const SignInScreen: React.FC = () => {
                 <p className="font-body text-body-sm text-on-surface-variant">
                   Block A, Room 104 · Ext. 2410 · cams-support@vignan.edu.in
                 </p>
-                <div className="border-t border-outline pt-md flex flex-col gap-sm">
+                <div className="border-t border-outline pt-md flex flex-col gap-xs">
                   <span className="font-label text-label-sm text-on-surface">
-                    Directory accounts (tap to fill):
+                    Sign-in identifiers
                   </span>
-                  {INSTITUTIONAL_DIRECTORY.map((acct) => (
-                    <button
-                      key={acct.email}
-                      type="button"
-                      onClick={() => {
-                        setEmployeeId(acct.employeeId === 'Scanner' ? 'Scanner' : acct.email);
-                        setPassword(acct.password);
-                        setIdError(false);
-                        setPwError(false);
-                        setAuthError(null);
-                        setModalMode(null);
-                      }}
-                      className="w-full text-left p-sm rounded-lg border border-outline hover:bg-primary-container flex items-center justify-between gap-sm"
-                    >
-                      <div className="flex flex-col">
-                        <span className="font-label text-label-md text-on-surface">
-                          {acct.profile.name}
-                        </span>
-                        <span className="font-mono text-caption text-on-surface-variant">
-                          {acct.email}
-                        </span>
-                      </div>
-                      <span className="px-sm py-0.5 rounded-full bg-primary-container text-primary font-label text-badge">
-                        {acct.profile.role}
-                      </span>
-                    </button>
-                  ))}
+                  <p className="font-caption text-caption text-on-surface-variant">
+                    Use your assigned Employee ID (e.g., <span className="font-mono">Scanner</span>,{' '}
+                    <span className="font-mono">VIIT-CSE-0142</span>) or institutional{' '}
+                    <span className="font-mono">@vignan.edu.in</span> email. Sessions are verified
+                    via Better Auth &amp; Neon Postgres.
+                  </p>
                 </div>
               </div>
             )}

@@ -21,8 +21,12 @@ import type {
   RolePermissions,
   StudentAttendanceStatus,
 } from './types';
-import { ROLE_PERMISSIONS } from '@/services/rbac';
-import { authenticateUser, signOutUser } from '@/services/authService';
+import { buildRolePermissions } from '@/services/rbac';
+import {
+  authenticateUser,
+  getCurrentBetterAuthSession,
+  signOutUser,
+} from '@/services/authService';
 import {
   addNotificationToFirestore,
   markNotificationReadInFirestore,
@@ -224,6 +228,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    void getCurrentBetterAuthSession().then((profile) => {
+      if (active && profile) {
+        setState((prev) => ({
+          ...prev,
+          isAuthenticated: true,
+          faculty: profile,
+        }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const activeSession = useMemo(() => {
     return state.sessions.find((s) => s.id === state.activeSessionId) ?? state.sessions[0];
   }, [state.sessions, state.activeSessionId]);
@@ -234,8 +254,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const permissions = useMemo(
-    () => ROLE_PERMISSIONS[state.faculty.role],
-    [state.faculty.role]
+    () =>
+      buildRolePermissions(
+        state.faculty.role,
+        state.faculty.department,
+        state.faculty.assignedSections
+      ),
+    [state.faculty.role, state.faculty.department, state.faculty.assignedSections]
   );
 
   const recordAudit = (

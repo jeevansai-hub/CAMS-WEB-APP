@@ -2,7 +2,55 @@ export type SessionStatus = 'not_started' | 'processing' | 'needs_review' | 'app
 
 export type StudentAttendanceStatus = 'present' | 'absent' | 'uncertain';
 
-export type InstitutionalRole = 'FACULTY' | 'HOD' | 'MANAGEMENT' | 'AUDITOR';
+export type InstitutionalRole =
+  | 'ATTENDANCE_OPERATOR'
+  | 'FACULTY'
+  | 'HOD'
+  | 'DEAN'
+  | 'PRINCIPAL'
+  | 'AUDITOR'
+  | 'SYS_ADMIN';
+
+export type Permission =
+  | 'attendance.session.start'
+  | 'attendance.session.capture'
+  | 'attendance.session.review'
+  | 'attendance.session.submit'
+  | 'attendance.session.approve'
+  | 'attendance.session.reject'
+  | 'attendance.correction.suggest'
+  | 'attendance.correction.apply'
+  | 'attendance.correction.approve'
+  | 'attendance.correction.reject'
+  | 'student.lookup'
+  | 'student.directory.view'
+  | 'student.face.onboard'
+  | 'student.face.retake'
+  | 'reports.operational.view'
+  | 'reports.operational.export'
+  | 'reports.institutional.view'
+  | 'reports.institutional.export'
+  | 'audit.own_actions.view'
+  | 'audit.department.view'
+  | 'audit.evidence.view'
+  | 'audit.evidence.export'
+  | 'admin.users.manage'
+  | 'admin.scopes.assign'
+  | 'admin.system.health';
+
+export type Scope =
+  | { type: 'section'; sectionIds: string[]; departmentId: string }
+  | { type: 'department'; departmentIds: string[] }
+  | { type: 'institution' }
+  | { type: 'audit_case'; caseIds: string[] }
+  | { type: 'system' };
+
+export interface ResourceContext {
+  departmentId?: string;
+  sectionId?: string;
+  submittedByUid?: string;
+  auditCaseId?: string;
+}
 
 export interface RolePermissions {
   canStartSession: boolean;
@@ -145,6 +193,7 @@ export interface AppNotification {
 }
 
 export interface FacultyProfile {
+  uid?: string;
   name: string;
   initials: string;
   email: string;
@@ -153,8 +202,10 @@ export interface FacultyProfile {
   role: InstitutionalRole;
   roleTitle: string;
   assignedSections: string[];
+  scope?: Scope;
+  isActive?: boolean;
   lastLoginAt: string;
-  authProvider: 'firebase' | 'institutional';
+  authProvider: 'better-auth' | 'firebase' | 'institutional';
 }
 
 export type AuditActionType =
