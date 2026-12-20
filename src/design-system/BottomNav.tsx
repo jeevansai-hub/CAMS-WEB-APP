@@ -19,7 +19,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelectTab }) 
   return (
     <nav
       aria-label="Primary navigation"
-      className="sticky bottom-0 z-30 w-full mt-auto bg-surface/95 backdrop-blur-sm border-t border-outline shadow-[0_-2px_12px_rgba(18,48,71,0.06)] px-sm pt-sm pb-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0"
+      className="md:hidden sticky bottom-0 z-30 w-full mt-auto bg-surface/95 backdrop-blur-sm border-t border-outline shadow-[0_-2px_12px_rgba(18,48,71,0.06)] px-sm pt-sm pb-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0"
     >
       <ul className="grid grid-cols-4 items-center gap-xs">
         {NAV_ITEMS.map((item) => {

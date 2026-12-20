@@ -29,6 +29,14 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
       <div className="flex items-center gap-xs min-w-0">
         {mode === 'root' ? (
           <>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('cams:open-sidebar'))}
+              aria-label="Open navigation panel"
+              className="md:hidden min-h-[40px] min-w-[40px] -ml-1.5 inline-flex items-center justify-center rounded-lg text-on-surface hover:bg-primary-container transition-colors shrink-0"
+            >
+              <Icon name="menu" className="text-[22px]" />
+            </button>
             <img
               src="/images/vignan-logo.png"
               alt="Vignan's Institute of Information Technology"
