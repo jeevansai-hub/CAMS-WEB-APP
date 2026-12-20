@@ -1,6 +1,6 @@
-import { Pool } from '@neondatabase/serverless';
-import { PrismaNeon } from '@prisma/adapter-neon';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { Pool } from 'pg';
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
@@ -11,8 +11,14 @@ function createPrismaClient(): PrismaClient {
   if (!connectionString) {
     throw new Error('DATABASE_URL environment variable is not configured.');
   }
-  const pool = new Pool({ connectionString });
-  const adapter = new PrismaNeon(pool);
+  const pool = new Pool({
+    connectionString,
+    ssl: connectionString.includes('localhost')
+      ? undefined
+      : { rejectUnauthorized: false },
+    max: 5,
+  });
+  const adapter = new PrismaPg(pool);
   return new PrismaClient({ adapter });
 }
 
